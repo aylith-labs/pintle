@@ -175,7 +175,7 @@
 }
 .rq-dt .rq-close {
 	flex: none;
-	margin: 0 -6px 0 auto;
+	margin-left: auto;
 }
 /* A path wraps at its separators (marked with <wbr>), not mid-word; a single overlong segment still breaks. */
 .rq-dt .rq-path {
