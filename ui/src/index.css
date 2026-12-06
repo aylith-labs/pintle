@@ -1695,7 +1695,7 @@ body {
 	}
 	@container pt (max-width: 760px) {
 		.pt-tool [data-pop="group"] {
-			min-width: 112px;
+			min-width: 0;
 		}
 		.pt-tool [data-pop="filters"],
 		.pt-tool [data-pop="rfilters"] {
@@ -2045,5 +2045,11 @@ body {
 	}
 	.pt-empty p {
 		margin: 0;
+	}
+}
+/* Phones under 360 px: Columns keeps its icon alone (its name and shown count stay in the accessible label). */
+@container pt (max-width: 359px) {
+	.pt-tool .cols-n {
+		display: none;
 	}
 }

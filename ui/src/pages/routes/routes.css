@@ -90,8 +90,19 @@
 	}
 }
 @container pt (max-width: 760px) {
+	/* The button row never wraps: Group takes what the fixed buttons leave and ends its value in an ellipsis.
+	   A zero basis, because wrapping is decided on the basis before anything shrinks; it grows to its text only. */
 	.pt-tool [data-pop="group"] {
-		min-width: 118px;
+		flex: 1 1 0;
+		max-width: max-content;
+		min-width: 0;
+		overflow: hidden;
+	}
+	.pt-tool [data-pop="group"] > span {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 	.dt-title .close {
 		display: none;
@@ -112,7 +123,7 @@
 		overflow: visible;
 		clip: auto;
 		white-space: normal;
-		order: 1;
+		order: 11;
 		flex: 1 1 100%;
 		text-align: left;
 	}
