@@ -77,4 +77,9 @@ export const glossary: Record<string, GlossaryEntry> = {
 		description:
 			'The cryptographic protocol that provides encrypted communication over a network. Successor to SSL, used for HTTPS connections.',
 	},
+	WSL: {
+		term: 'Windows Subsystem for Linux',
+		description:
+			'Runs a Linux distribution inside Windows. pintle can run there, in Docker or host-native, while the browser runs on the Windows side.',
+	},
 };

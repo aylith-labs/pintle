@@ -1,0 +1,99 @@
+/* Routes page: only what the shared stylesheet does not already cover. */
+.pt-t tr.row:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: -2px;
+}
+.pt-t .hostname + .port {
+	margin-left: 2px;
+}
+.pt-t .st.hc-trigger {
+	min-height: 0;
+}
+.dt-sec h3 .note {
+	font-weight: 400;
+}
+.dt-sec .none {
+	margin: 0;
+}
+.dt-sec .mini .probe-unknown {
+	color: var(--muted);
+}
+.rt-hits {
+	font-variant-numeric: tabular-nums;
+}
+/* "Group: Name prefix" is the widest value; reserve it so no grouping choice moves its neighbours. */
+.pt-tool [data-pop="group"] {
+	min-width: 170px;
+}
+@container pt (min-width: 761px) and (max-width: 1180px) {
+	.pt-tool [data-pop="group"] {
+		min-width: 138px;
+	}
+}
+@container pt (max-width: 760px) {
+	.pt-tool [data-pop="group"] {
+		min-width: 118px;
+	}
+	/* Host, Status and Errors must fit one phone width without a sideways scroll. */
+	.pt-t td.host .trunc {
+		max-width: none;
+	}
+}
+
+/* Fixed layout: every column keeps its width whatever rows are showing; the spacer column takes the slack. */
+.pt-t.fixed {
+	table-layout: fixed;
+}
+.pt-t.fixed td,
+.pt-t.fixed th {
+	overflow: hidden;
+}
+.pt-t.fixed .trunc {
+	display: block;
+}
+.pt-t.fixed .cell > .trunc {
+	flex: 0 1 auto;
+}
+.pt-t.fixed td.host .trunc,
+.pt-t.fixed .tgt {
+	max-width: none;
+}
+.pt-t.fixed .c-host {
+	width: 300px;
+}
+.pt-t.fixed .c-status {
+	width: 150px;
+}
+.pt-t.fixed .c-source {
+	width: 190px;
+}
+.pt-t.fixed .c-target {
+	width: 280px;
+}
+.pt-t.fixed .c-rate {
+	width: 150px;
+}
+.pt-t.fixed .c-reqs,
+.pt-t.fixed .c-avg {
+	width: 110px;
+}
+.pt-t.fixed .c-last {
+	width: 130px;
+}
+.pt-t.fixed .c-cont {
+	width: 200px;
+}
+@container pt (max-width: 760px) {
+	.pt-t.fixed .c-host {
+		width: 36cqw;
+	}
+	.pt-t.fixed .c-status {
+		width: 112px;
+	}
+	.pt-t.fixed .c-rate {
+		width: auto;
+	}
+	.pt-t.fixed .c-spacer {
+		display: none;
+	}
+}

@@ -1,3 +1,5 @@
+/* Layer order is fixed here so a page stylesheet loaded first cannot reorder the cascade. */
+@layer theme, base, components, utilities;
 @import "tailwindcss";
 
 @custom-variant dark (&:where(.dark, .dark *));

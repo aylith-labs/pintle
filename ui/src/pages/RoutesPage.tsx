@@ -1,9 +1,280 @@
+import { type CSSProperties, useCallback, useEffect, useMemo, useRef } from 'react';
+import { Button } from '../components/ui/Button';
+import { EmptyState } from '../components/ui/EmptyState';
+import { Icon } from '../components/ui/Icon';
+import { Splitter } from '../components/ui/Splitter';
+import { useNarrow, useNow } from '../hooks';
+import {
+	filtered,
+	groupHosts,
+	groupKey,
+	type ModelHost,
+	PHONE_COLS,
+	RCOLS,
+	ROUTE_DESC_FIRST,
+	type RouteColumn,
+	splitList,
+	UNROUTED,
+} from '../model';
+import { getView, useView } from '../state';
+import { HostDetail, UnroutedDetail } from './routes/HostDetail';
+import { RouteTable } from './routes/RouteTable';
+import { Toolbar } from './routes/Toolbar';
 import type { PageProps } from './types';
+import './routes/routes.css';
 
-export function RoutesPage(_props: PageProps) {
+const NO_FILTERS = { q: '', prob: 0, src: '', kind: '', stf: '' };
+const UNROUTED_WORDS = ['unrouted', 'requests for unknown hosts'];
+
+export function RoutesPage({ model, self }: PageProps) {
+	const [view, setView] = useView();
+	const narrow = useNarrow();
+	const now = useNow(5000);
+	const searchRef = useRef<HTMLInputElement>(null);
+	const scrollRef = useRef<HTMLDivElement>(null);
+	const detailRef = useRef<HTMLElement>(null);
+
+	const { q, prob, src, kind, stf } = view;
+	const matches = useMemo(
+		() => filtered(model.hosts, { q, prob, src, kind, stf }),
+		[model.hosts, q, prob, src, kind, stf],
+	);
+	const activeFilters = splitList(view.src).length + splitList(view.kind).length + splitList(view.stf).length;
+
+	const unrouted = model.unrouted?.totalRequests ? model.unrouted : undefined;
+	const query = view.q.toLowerCase();
+	const unroutedMatches =
+		!!unrouted && !activeFilters && (!query || UNROUTED_WORDS.some((word) => word.includes(query)));
+	const selectedUnrouted = view.host === UNROUTED;
+	const selectedHost: ModelHost | undefined = selectedUnrouted
+		? undefined
+		: model.hosts.find((host) => host.host === view.host);
+	const known = selectedUnrouted ? !!unrouted : !!selectedHost;
+	const hidden = known && (selectedUnrouted ? !unroutedMatches : !matches.some((host) => host.host === view.host));
+
+	// A selected host the search or filters hide stays listed, with a notice saying so.
+	const list = useMemo(() => {
+		if (!view.host || selectedUnrouted) return matches;
+		const missing = model.hosts.filter((host) => host.host === view.host && !matches.includes(host));
+		return missing.length ? matches.concat(missing) : matches;
+	}, [matches, model.hosts, view.host, selectedUnrouted]);
+
+	const groups = useMemo(() => groupHosts(list, view), [list, view]);
+	const collapsed = useMemo(() => new Set(view.coll ? view.coll.split('|') : []), [view.coll]);
+	const anyOpen = groups.some(([name]) => !collapsed.has(name));
+
+	const columns = useMemo(() => {
+		const wanted = splitList(narrow ? PHONE_COLS.routes : view.cols).filter((key): key is RouteColumn => key in RCOLS);
+		const rest = wanted.filter((key) => key !== 'host');
+		const shown = rest.filter(
+			(key) => !(view.grp === 'source' && key === 'source') && !(view.grp === 'status' && key === 'status'),
+		);
+		return ['host' as RouteColumn, ...shown];
+	}, [narrow, view.cols, view.grp]);
+
+	const onSort = useCallback(
+		(column: RouteColumn) =>
+			setView((current) =>
+				current.sort === column
+					? { dir: current.dir === 'asc' ? 'desc' : 'asc' }
+					: { sort: column, dir: ROUTE_DESC_FIRST.includes(column) ? 'desc' : 'asc' },
+			),
+		[setView],
+	);
+	const onToggleGroup = useCallback(
+		(name: string) =>
+			setView((current) => {
+				const set = new Set(current.coll ? current.coll.split('|') : []);
+				if (!set.delete(name)) set.add(name);
+				return { coll: [...set].join('|') };
+			}),
+		[setView],
+	);
+	const onToggleAll = useCallback(
+		() => setView({ coll: anyOpen ? groups.map(([name]) => name).join('|') : '' }),
+		[setView, anyOpen, groups],
+	);
+	const onSelect = useCallback(
+		(host: string) => setView((current) => ({ host: current.host === host ? '' : host })),
+		[setView],
+	);
+	const unselect = useCallback(() => setView({ host: '' }), [setView]);
+
+	// `/` focuses the search unless typing somewhere already.
+	useEffect(() => {
+		const onKey = (event: KeyboardEvent) => {
+			if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return;
+			const target = event.target;
+			if (
+				target instanceof HTMLElement &&
+				(target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))
+			)
+				return;
+			event.preventDefault();
+			searchRef.current?.focus();
+		};
+		document.addEventListener('keydown', onKey);
+		return () => document.removeEventListener('keydown', onKey);
+	}, []);
+
+	// Landing on a selection (a link, a click, Back): reveal its row, focus the detail heading; on deselect, return to the row.
+	const previous = useRef('');
+	useEffect(() => {
+		const rowOf = (host: string) =>
+			scrollRef.current?.querySelector<HTMLElement>(`tr.row[data-host="${CSS.escape(host)}"]`) ?? null;
+		const reveal = (row: HTMLElement) => {
+			const scroller = scrollRef.current;
+			if (!scroller) return;
+			const rowBox = row.getBoundingClientRect();
+			const box = scroller.getBoundingClientRect();
+			if (rowBox.top < box.top + 72 || rowBox.bottom > box.bottom)
+				scroller.scrollTop += rowBox.top - box.top - box.height / 3;
+		};
+		const before = previous.current;
+		previous.current = view.host;
+		if (!view.host) {
+			if (before) rowOf(before)?.focus({ preventScroll: true });
+			return;
+		}
+		const land = () => {
+			const row = rowOf(view.host);
+			if (row) reveal(row);
+			detailRef.current?.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true });
+			return !!row;
+		};
+		if (land()) return;
+		// The row is in a collapsed group: open it, then land once it exists.
+		const key = selectedHost ? groupKey(selectedHost, getView().grp) : '';
+		if (key && getView().coll.split('|').includes(key)) {
+			setView((current) => ({
+				coll: current.coll
+					.split('|')
+					.filter((name) => name !== key)
+					.join('|'),
+			}));
+			requestAnimationFrame(land);
+		}
+	}, [view.host, selectedHost, setView]);
+
+	const empty = !list.length && !unroutedMatches;
+	const detail = selectedUnrouted ? (
+		unrouted && <UnroutedDetail stats={unrouted} now={now} onBack={unselect} />
+	) : selectedHost ? (
+		<HostDetail host={selectedHost} self={self} now={now} onBack={unselect} />
+	) : null;
+
 	return (
-		<div className="pt-empty">
-			<h3>Routes</h3>
-		</div>
+		<>
+			<Toolbar
+				model={model}
+				view={view}
+				setView={setView}
+				shown={matches.length}
+				narrow={narrow}
+				anyOpen={anyOpen}
+				onToggleAll={onToggleAll}
+				searchRef={searchRef}
+			/>
+			{view.host && hidden && (
+				<div className="pt-notice" role="status">
+					<Icon name="info" size={14} />
+					<span>
+						Showing <b>{selectedUnrouted ? 'Requests for unknown hosts' : view.host}</b>: your search or filters hide
+						it.
+					</span>
+					<Button variant="ghost" style={{ height: 26 }} onClick={() => setView(NO_FILTERS)}>
+						Clear filters
+					</Button>
+				</div>
+			)}
+			{view.host && !known && (
+				<div className="pt-notice" role="status">
+					<Icon name="info" size={14} />
+					<span>
+						No route for <b>{view.host}</b> right now.
+					</span>
+					<Button variant="ghost" style={{ height: 26 }} onClick={unselect}>
+						Clear selection
+					</Button>
+				</div>
+			)}
+			<div className={`pt-split${known ? ' has-sel' : ''}`}>
+				<div className="pt-list">
+					<div className="pt-scroll" ref={scrollRef}>
+						{empty ? (
+							<NoHosts total={model.hosts.length} view={view} activeFilters={activeFilters} setView={setView} />
+						) : (
+							<RouteTable
+								groups={groups}
+								columns={columns}
+								narrow={narrow}
+								sort={view.sort}
+								dir={view.dir}
+								collapsed={collapsed}
+								selected={view.host}
+								unrouted={unroutedMatches || selectedUnrouted ? unrouted : undefined}
+								now={now}
+								onSort={onSort}
+								onToggleGroup={onToggleGroup}
+								onSelect={onSelect}
+							/>
+						)}
+					</div>
+				</div>
+				<Splitter value={view.dw} onChange={(dw) => setView({ dw })} />
+				<aside
+					ref={detailRef}
+					className="pt-detail"
+					style={{ '--pt-dw': `${view.dw}px` } as CSSProperties}
+					aria-label="Host details"
+				>
+					{detail || (
+						<div className="pt-detail-empty">
+							<Icon name="info" size={20} />
+							<p>Select a host to see its paths, where it came from and its latest requests.</p>
+						</div>
+					)}
+				</aside>
+			</div>
+		</>
+	);
+}
+
+function NoHosts({
+	total,
+	view,
+	activeFilters,
+	setView,
+}: {
+	total: number;
+	view: ReturnType<typeof useView>[0];
+	activeFilters: number;
+	setView: ReturnType<typeof useView>[1];
+}) {
+	if (!total)
+		return (
+			<EmptyState title="No routes yet">
+				Add <code>pintle.host</code> labels to a container, or list a host in routes.yaml. This page fills in on its
+				own.
+			</EmptyState>
+		);
+	const causes = [
+		view.q && `search “${view.q}”`,
+		view.prob ? 'Problems only' : '',
+		activeFilters && `${activeFilters} filter${activeFilters > 1 ? 's' : ''}`,
+	].filter(Boolean);
+	return (
+		<EmptyState
+			title="No hosts match"
+			actions={
+				<>
+					{view.q && <Button onClick={() => setView({ q: '' })}>Clear search</Button>}
+					{view.prob ? <Button onClick={() => setView({ prob: 0 })}>Show all hosts</Button> : null}
+					{activeFilters > 0 && <Button onClick={() => setView({ src: '', kind: '', stf: '' })}>Clear filters</Button>}
+				</>
+			}
+		>
+			{causes.join(', ')} hid all {total} {total === 1 ? 'host' : 'hosts'}.
+		</EmptyState>
 	);
 }

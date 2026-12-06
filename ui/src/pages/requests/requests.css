@@ -1,0 +1,62 @@
+/* Unlayered on purpose: a layer block here could be the first `@layer components` the cascade sees and reorder the shell's layers. */
+/* The list: a header and a body inside one scroller; only the rows near the viewport exist. */
+.rq-grid {
+	min-width: var(--rq-min, 0);
+}
+.rq-body {
+	position: relative;
+}
+.rq-body .rq-row {
+	top: 0;
+	contain: layout paint style;
+}
+.rq-row:focus-visible {
+	outline-offset: -2px;
+}
+.rq-row .mono {
+	font-size: 12px;
+}
+.rq-row time {
+	cursor: default;
+}
+/* The failure count keeps one width from 0 to 999, so nothing to its right moves as it changes. */
+.rq-fail .cnt {
+	min-width: 30px;
+}
+/* Pause and Resume share one box: both labels sit in the same grid cell. */
+.rq-pause[data-paused="true"] {
+	background: var(--accent-bg);
+	border-color: var(--accent-line);
+}
+.pt-tool .count.hc-trigger {
+	justify-content: flex-end;
+}
+.pt-notice .grow {
+	flex: 1;
+	min-width: 0;
+}
+.pt-notice.warn {
+	background: var(--warn-bg);
+	border-bottom-color: var(--warn-line);
+}
+.rq-skel > div {
+	display: flex;
+	align-items: center;
+	gap: 24px;
+	height: 34px;
+	padding: 0 10px;
+	border-bottom: 1px solid var(--line);
+}
+.rq-seen {
+	margin: 12px 16px 0;
+}
+/* Phone width: the count leaves the toolbar (as in the approved mockup) but stays readable to screen readers. */
+@container pt (max-width: 760px) {
+	.pt-tool .count.hc-trigger {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip: rect(0 0 0 0);
+	}
+}

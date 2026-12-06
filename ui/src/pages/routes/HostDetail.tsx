@@ -1,0 +1,336 @@
+import type { ReactNode } from 'react';
+import { Button, IconButton } from '../../components/ui/Button';
+import { Callout } from '../../components/ui/Callout';
+import { CopyButton } from '../../components/ui/CopyButton';
+import { Icon } from '../../components/ui/Icon';
+import { KvGrid, type KvRow } from '../../components/ui/KvGrid';
+import { Skeleton } from '../../components/ui/Skeleton';
+import { Tip } from '../../components/ui/Tip';
+import { abs, ago, fmtN, pct } from '../../format';
+import { useRequests } from '../../hooks';
+import { type ModelHost, STC, srcLabel, statusClass } from '../../model';
+import { navigate } from '../../state';
+import type { ProxySelf, RouteStats } from '../../types';
+import { checkCommand, isPool } from './helpers';
+import { StatusCell, UnroutedStatus } from './StatusCell';
+
+const LATEST = 8;
+
+function Heading({ title, onBack, children }: { title: string; onBack: () => void; children?: ReactNode }) {
+	return (
+		<div className="dt-title">
+			<IconButton className="back" icon="back" label="Back to hosts" onClick={onBack} />
+			<h2 tabIndex={-1}>{title}</h2>
+			{children}
+		</div>
+	);
+}
+
+type Props = { host: ModelHost; self: ProxySelf | null; now: number; onBack: () => void };
+
+export function HostDetail({ host, self, now, onBack }: Props) {
+	const stats = host.stats;
+	const downProbes = host.probes.filter((probe) => probe.state === 'down').length;
+	return (
+		<>
+			<div className="dt-head">
+				<Heading title={host.host} onBack={onBack} />
+				<div className="dt-sub">
+					<StatusCell host={host} now={now} />
+					{stats && <span className="muted">Last request {ago(stats.lastRequestAt, now)}</span>}
+				</div>
+				<div className="dt-acts">
+					{host.kind === 'http' && host.paths.length > 0 && (
+						<a className="btn" href={`https://${host.host}/`} target="_blank" rel="noopener noreferrer">
+							<Icon name="ext" size={14} />
+							Open site
+						</a>
+					)}
+					<CopyButton text={checkCommand(host)} label={host.kind === 'tcp' ? 'Copy TLS check' : 'Copy curl check'} />
+					{host.kind === 'http' && (
+						<Button onClick={() => navigate('requests', { rq: host.host })}>Show its requests</Button>
+					)}
+				</div>
+			</div>
+			{(host.status === 'degraded' || host.status === 'down') && (
+				<div className="dt-sec">
+					<Callout tone={STC[host.status] === 'err' ? 'err' : 'warn'}>
+						<p>
+							<b>
+								{downProbes} of {host.probes.length} {downProbes === 1 ? 'replicas fails its' : 'replicas fail their'}{' '}
+								readiness probe.
+							</b>
+						</p>
+						<p>
+							pintle stops sending traffic to a replica whose probe fails and resumes when it passes. Errors since start
+							include requests sent before the probe noticed.
+						</p>
+					</Callout>
+				</div>
+			)}
+			{host.status === 'notrouted' && host.expected && (
+				<div className="dt-sec">
+					<Callout tone="err">
+						<p>
+							<b>Declared in routes.yaml but nothing routes it.</b>
+						</p>
+						{host.expected.why && <p>{host.expected.why}</p>}
+						{host.expected.project && (
+							<p className="muted">
+								Project: <code>{host.expected.project}</code>
+							</p>
+						)}
+					</Callout>
+				</div>
+			)}
+			<div className="dt-sec">
+				<h3>Route</h3>
+				<KvGrid rows={routeRows(host, self)} />
+			</div>
+			{host.paths.length > 0 && host.kind !== 'pass' && <PathsSection host={host} />}
+			{host.kind === 'http' && host.paths.length > 0 && <LatestRequests host={host.host} now={now} />}
+		</>
+	);
+}
+
+function routeRows(host: ModelHost, self: ProxySelf | null): KvRow[] {
+	const stats = host.stats;
+	const routesFile = self?.routesFileHost || self?.routesFile;
+	const rows: KvRow[] = [
+		[
+			'Defined by',
+			<>
+				{srcLabel(host)}
+				{host.containers.length > 0 && (
+					<>
+						{' '}
+						on <code>{host.containers.join(', ')}</code>
+					</>
+				)}
+				{host.sources.includes('static') && routesFile && (
+					<>
+						{' '}
+						in <code>{routesFile}</code>
+					</>
+				)}
+				<br />
+				<span className="faint">The exact label or line</span> <span className="nb">needs backend</span>
+			</>,
+		],
+	];
+	if (stats) {
+		rows.push(
+			['Requests', `${fmtN(stats.totalRequests)} since start`, 'num'],
+			[
+				'Errors',
+				<>
+					{fmtN(stats.errorCount)}
+					{host.rate !== null && ` (${pct(host.rate)})`} <span className="faint">excludes 499</span>
+				</>,
+				'num',
+			],
+			[
+				'Avg response',
+				<>
+					{fmtN(Math.round(stats.avgDurationMs))} ms since start <span className="faint">p95</span>{' '}
+					<span className="nb">needs backend</span>
+				</>,
+				'num',
+			],
+		);
+	} else if (host.kind === 'tcp') {
+		rows.push(
+			['Listens on', `:${host.listenPort}`, 'num'],
+			[
+				'Traffic',
+				<>
+					No per-connection figures <span className="nb">needs backend</span>
+				</>,
+			],
+		);
+	} else if (host.kind === 'pass') {
+		rows.push(['Traffic', 'Passes through untouched; pintle sees no requests']);
+	} else rows.push(['Requests', 'None since start']);
+	if (host.expected)
+		rows.push([
+			'Declared',
+			<>
+				<code>expect:</code> {host.expected.why ?? 'listed with no reason'}
+			</>,
+		]);
+	return rows;
+}
+
+function PathsSection({ host }: { host: ModelHost }) {
+	const pool = isPool(host.paths);
+	const probed = host.probes.map((probe) => probe.lastCheckAgeMs).filter((age): age is number => age !== null);
+	const capped = host.probes.some((probe) => probe.ageCapped);
+	const withProbes = host.probes.length > 0;
+	return (
+		<div className="dt-sec">
+			<h3>
+				{pool ? 'Replicas' : 'Paths'} <span className="cnt">{host.paths.length}</span>
+				{probed.length > 0 && (
+					<span className="faint note">
+						probed {capped ? 'over ' : ''}
+						{Math.round(Math.max(...probed) / 1000)}s ago
+					</span>
+				)}
+			</h3>
+			<table className="mini">
+				<thead>
+					<tr>
+						<th>Path</th>
+						<th>Target</th>
+						<th className="r">Requests</th>
+						<th className="r">Errors</th>
+						{withProbes && <th>Probe</th>}
+					</tr>
+				</thead>
+				<tbody>
+					{host.paths.map((path, index) => {
+						const probe = host.probes.find((candidate) => path.target.startsWith(candidate.targetOrigin));
+						const tone = probe?.state === 'down' ? 'err' : probe?.state === 'ready' ? 'ok' : 'idle';
+						const word = probe?.state === 'down' ? 'Down' : probe?.state === 'ready' ? 'Ready' : 'Not yet probed';
+						return (
+							// biome-ignore lint/suspicious/noArrayIndexKey: several routes may share a path and a target
+							<tr key={index}>
+								<td>
+									<code>{path.path}</code>
+									{path.strip && <span className="faint"> strip</span>}
+								</td>
+								<td className="wrap">
+									<code style={{ whiteSpace: 'nowrap' }}>
+										{pool && withProbes ? path.target.replace(/^https?:\/\//, '') : path.target}
+									</code>
+									{path.container && (
+										<>
+											<br />
+											<span className="faint mono">{path.container}</span>
+										</>
+									)}
+								</td>
+								<td className="r">{path.stats ? fmtN(path.stats.totalRequests) : '—'}</td>
+								<td className="r">{path.stats ? fmtN(path.stats.errorCount) : '—'}</td>
+								{withProbes && (
+									<td>
+										{probe ? (
+											<span className={`st ${tone}`}>
+												<span className={`dot ${tone}`} />
+												{word}
+											</span>
+										) : (
+											'—'
+										)}
+									</td>
+								)}
+							</tr>
+						);
+					})}
+				</tbody>
+			</table>
+		</div>
+	);
+}
+
+function LatestRequests({ host, now }: { host: string; now: number }) {
+	const read = useRequests(true);
+	const all = read.data;
+	const recent = (all ?? [])
+		.filter((request) => request.hostname === host)
+		.sort((left, right) => right.timestamp - left.timestamp)
+		.slice(0, LATEST);
+	return (
+		<div className="dt-sec">
+			<h3>
+				Latest requests <span className="cnt">{all ? recent.length : '…'}</span>
+			</h3>
+			{!all ? (
+				read.failure ? (
+					<p className="muted none">Could not read the request list: {read.failure}</p>
+				) : (
+					<Skeleton height="4.5em" />
+				)
+			) : recent.length ? (
+				<table className="mini">
+					<thead>
+						<tr>
+							<th>When</th>
+							<th>Path</th>
+							<th className="r">Status</th>
+							<th className="r">ms</th>
+						</tr>
+					</thead>
+					<tbody>
+						{recent.map((request) => (
+							<tr
+								key={`${request.timestamp}|${request.method}|${request.path}|${request.status}|${request.durationMs}`}
+							>
+								<td>
+									<Tip text={abs(request.timestamp)}>
+										<span>{ago(request.timestamp, now)}</span>
+									</Tip>
+								</td>
+								<td className="wrap">
+									<code>{request.path}</code>
+								</td>
+								<td className={`r ${statusClass(request.status)}`}>{request.status}</td>
+								<td className="r">{fmtN(Math.round(request.durationMs))}</td>
+							</tr>
+						))}
+					</tbody>
+				</table>
+			) : (
+				<p className="muted none">
+					None among the last {fmtN(all.length)} requests pintle kept. Its totals above cover the whole run.
+				</p>
+			)}
+		</div>
+	);
+}
+
+export function UnroutedDetail({ stats, now, onBack }: { stats: RouteStats; now: number; onBack: () => void }) {
+	return (
+		<>
+			<div className="dt-head">
+				<Heading title="Requests for unknown hosts" onBack={onBack} />
+				<div className="dt-sub">
+					<UnroutedStatus stats={stats} now={now} />
+				</div>
+			</div>
+			<div className="dt-sec">
+				<KvGrid
+					rows={[
+						['Since start', `${fmtN(stats.totalRequests)} requests`, 'num'],
+						[
+							'Last one',
+							<>
+								{ago(stats.lastRequestAt, now)} <span className="faint">{abs(stats.lastRequestAt)}</span>
+							</>,
+						],
+						['Answered', '404 from pintle; no upstream was tried'],
+						[
+							'Which hostnames',
+							<>
+								Not recorded: the counter lumps them together. <span className="nb">needs backend</span>
+							</>,
+						],
+					]}
+				/>
+			</div>
+			<div className="dt-sec">
+				<h3>Usual causes</h3>
+				<Callout>
+					<p>A container stopped, so its labels left with it.</p>
+					<p>A typo in the hostname, or a host declared on another machine.</p>
+					<p>A browser tab still polling a host that was renamed.</p>
+				</Callout>
+			</div>
+			<div className="dt-sec">
+				<Button onClick={() => navigate('requests', { rq: '', rsort: 'when', rdir: 'desc' })}>
+					Open Requests, newest first
+				</Button>
+			</div>
+		</>
+	);
+}

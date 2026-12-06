@@ -1,0 +1,21 @@
+/* The drawing keeps its 640 px width and scrolls inside .path; the hit buttons are percentages of this box. */
+.pn-wrap {
+	min-width: 640px;
+}
+.sys .mini .btn-ghost {
+	height: 26px;
+	padding: 0 6px;
+}
+.sys .in > p.muted {
+	margin: 8px 0 0;
+}
+.sys .cmd-after {
+	margin-top: 12px;
+}
+.sys .note {
+	margin: 8px 0 0;
+	font-size: 12px;
+}
+.path .n text.s {
+	font-size: 12px;
+}

@@ -1,0 +1,13 @@
+.guide .gap-top {
+	margin-top: 10px;
+}
+.guide .gloss-q {
+	max-width: 320px;
+	margin-bottom: 12px;
+}
+.guide .mini td.nowrap {
+	white-space: nowrap;
+}
+.guide .mini td.wrap .faint {
+	margin-top: 4px;
+}
