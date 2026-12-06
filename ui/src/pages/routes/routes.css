@@ -41,59 +41,62 @@
 }
 
 /* Fixed layout: every column keeps its width whatever rows are showing; the spacer column takes the slack. */
-.pt-t.fixed {
+.pt-t.pt-t-fixed {
 	table-layout: fixed;
 }
-.pt-t.fixed td,
-.pt-t.fixed th {
+.pt-t.pt-t-fixed td,
+.pt-t.pt-t-fixed th {
 	overflow: hidden;
 }
-.pt-t.fixed .trunc {
+.pt-t.pt-t-fixed .trunc {
 	display: block;
 }
-.pt-t.fixed .cell > .trunc {
+.pt-t.pt-t-fixed .cell > .trunc {
 	flex: 0 1 auto;
 }
-.pt-t.fixed td.host .trunc,
-.pt-t.fixed .tgt {
+.pt-t.pt-t-fixed td.host .trunc,
+.pt-t.pt-t-fixed .tgt {
 	max-width: none;
 }
-.pt-t.fixed .c-host {
+.pt-t.pt-t-fixed .c-host {
 	width: 300px;
 }
-.pt-t.fixed .c-status {
+.pt-t.pt-t-fixed .c-status {
 	width: 150px;
 }
-.pt-t.fixed .c-source {
+.pt-t.pt-t-fixed .c-source {
 	width: 190px;
 }
-.pt-t.fixed .c-target {
+.pt-t.pt-t-fixed .c-target {
 	width: 280px;
 }
-.pt-t.fixed .c-rate {
+.pt-t.pt-t-fixed .c-rate {
 	width: 150px;
 }
-.pt-t.fixed .c-reqs,
-.pt-t.fixed .c-avg {
+.pt-t.pt-t-fixed .c-reqs,
+.pt-t.pt-t-fixed .c-avg {
 	width: 110px;
 }
-.pt-t.fixed .c-last {
+.pt-t.pt-t-fixed .c-last {
 	width: 130px;
 }
-.pt-t.fixed .c-cont {
+.pt-t.pt-t-fixed .c-cont {
 	width: 200px;
 }
 @container pt (max-width: 760px) {
-	.pt-t.fixed .c-host {
+	.pt-t.pt-t-fixed .c-host {
 		width: 36cqw;
 	}
-	.pt-t.fixed .c-status {
+	.pt-t.pt-t-fixed .c-status {
 		width: 112px;
 	}
-	.pt-t.fixed .c-rate {
+	.pt-t.pt-t-fixed .c-rate {
 		width: auto;
 	}
-	.pt-t.fixed .c-spacer {
+	.pt-t.pt-t-fixed .c-spacer {
+		width: 0;
+	}
+	.pt-t.pt-t-fixed :is(th, td).spacer {
 		display: none;
 	}
 }

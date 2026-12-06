@@ -32,7 +32,7 @@ export function RouteTable(props: Props) {
 		props;
 	const span = columns.length + 1;
 	return (
-		<table className="pt-t fixed" aria-label="Hosts">
+		<table className="pt-t pt-t-fixed" aria-label="Hosts">
 			<colgroup>
 				{columns.map((column) => (
 					<col key={column} className={`c-${column}`} />
