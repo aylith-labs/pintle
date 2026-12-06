@@ -312,7 +312,8 @@ export function UnroutedDetail({ stats, now, onBack }: { stats: RouteStats; now:
 						[
 							'Which hostnames',
 							<>
-								Not recorded: the counter lumps them together. <span className="nb">needs backend</span>
+								The last 1,000 requests show them in Requests (404, no target); the counter keeps no names.{' '}
+								<span className="nb">needs backend</span>
 							</>,
 						],
 					]}

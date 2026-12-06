@@ -52,7 +52,8 @@ function buildLanes({ self, topology: t, model }: Props): { lanes: Lane[]; mode:
 	const mapNote = staticOnly ? `bound on ${loopback}` : docker ? 'Docker port map' : 'iptables redirect';
 	const ext443 = staticOnly ? t.httpsServer.port : 443;
 	const ext80 = t.httpRedirect.redirectPort;
-	const published = (port: number) => (docker ? (TCP_PUBLISHED[port] ?? port) : port);
+	// Compose publishes only these TCP ports; any other listener is unreachable from the host in Docker mode.
+	const published = (port: number) => (docker ? (TCP_PUBLISHED[port]?.toString() ?? 'not published') : String(port));
 
 	const httpHosts = model.hosts.filter((host) => host.kind === 'http' && host.source !== 'expect');
 	const tcp = model.hosts.filter((host) => host.kind === 'tcp');
@@ -86,7 +87,7 @@ function buildLanes({ self, topology: t, model }: Props): { lanes: Lane[]; mode:
 	const tcpRows: HoverRow[] = tcp.map((host) => [
 		`${short(host.host)}:${host.listenPort}`,
 		<>
-			host port {code(String(published(host.listenPort ?? 0)))} → {code(host.paths[0]?.target ?? '')}
+			host port {code(published(host.listenPort ?? 0))} → {code(host.paths[0]?.target ?? '')}
 			{host.paths[0]?.container && (
 				<>
 					{' '}
@@ -384,7 +385,12 @@ function buildLanes({ self, topology: t, model }: Props): { lanes: Lane[]; mode:
 				y: 158,
 				w: 130,
 				title: 'Clients (TLS)',
-				sub: noTcp ? 'none' : tcp.map((host) => `:${published(host.listenPort ?? 0)}`).join(' '),
+				sub: noTcp
+					? 'none'
+					: tcp
+							.map((host) => published(host.listenPort ?? 0))
+							.map((port) => (/^\d/.test(port) ? `:${port}` : port))
+							.join(' '),
 				off: noTcp,
 				card: {
 					title: 'Database clients',

@@ -66,7 +66,7 @@ export function RequestsPage(_props: PageProps) {
 	}, []);
 
 	const ids = useMemo(() => assignIds(all), [all]);
-	const failN = useMemo(() => all.filter((request) => isFailure(request.status)).length, [all]);
+	const failN = useMemo(() => all.filter((request) => isFailure(request)).length, [all]);
 	const list = useMemo(
 		() =>
 			sortReq(

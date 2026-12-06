@@ -153,7 +153,6 @@ describe('model', () => {
 		expect(result.hosts[0].paths[0].target).toBe('Traefik 172.18.0.2:443');
 		expect(result.unrouted?.totalRequests).toBe(7);
 		expect(result.problems).toBe(1);
-		expect(result.errs).toBe(0);
 	});
 
 	test('a zero unrouted counter is no problem', () => {

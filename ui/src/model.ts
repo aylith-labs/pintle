@@ -51,7 +51,6 @@ export type Model = {
 	unrouted?: RouteStats;
 	uptime: number;
 	total: number;
-	errs: number;
 	/** Hosts with a problem, plus one when the unrouted counter is non-zero. */
 	problems: number;
 };
@@ -194,15 +193,11 @@ export function model(topology: ProxyTopology, stats: ProxyStats | null, self: P
 		return { ...draft, rate, status, problem: SEV[status] < 6 };
 	});
 	const unrouted = hostStats[UNROUTED];
-	const errs = Object.entries(hostStats)
-		.filter(([key]) => key !== UNROUTED)
-		.reduce((sum, [, value]) => sum + value.errorCount, 0);
 	return {
 		hosts,
 		unrouted,
 		uptime: self?.uptimeSec ?? stats?.uptime ?? 0,
 		total: stats?.totalRequests ?? 0,
-		errs,
 		problems: hosts.filter((host) => host.problem).length + (unrouted?.totalRequests ? 1 : 0),
 	};
 }
@@ -394,7 +389,9 @@ export function requestId(request: ProxyRequest): string {
 }
 
 /** A failure is status 400 and up, except 499 (the client closed the connection first). */
-export const isFailure = (status: number) => status >= 400 && status !== 499;
+/** Matches the backend's error count: 400 and up except client-closed 499, plus any aborted request. */
+export const isFailure = (request: { status: number; aborted?: boolean }) =>
+	(request.status >= 400 && request.status !== 499) || !!request.aborted;
 
 export function statusClass(status: number): string {
 	if (status === 499) return 's499';
@@ -419,7 +416,7 @@ export function reqFiltered(requests: ProxyRequest[], view: RequestFilters, now:
 	return requests.filter(
 		(request) =>
 			(!query || request.hostname.toLowerCase().includes(query) || request.path.toLowerCase().includes(query)) &&
-			(!view.fail || isFailure(request.status)) &&
+			(!view.fail || isFailure(request)) &&
 			(!methods.length || methods.includes(request.method)) &&
 			(!classes.length || classes.includes(requestClass(request.status))) &&
 			(!view.dur ||

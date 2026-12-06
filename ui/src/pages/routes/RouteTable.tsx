@@ -246,7 +246,7 @@ function UnroutedCell({ column, stats, now }: { column: RouteColumn; stats: Rout
 				</td>
 			);
 		case 'rate':
-			return <td className="r">100.0%</td>;
+			return <td className="r">{stats.totalRequests ? pct(stats.errorCount / stats.totalRequests) : dash}</td>;
 		case 'reqs':
 			return <td className="r">{fmtN(stats.totalRequests)}</td>;
 		case 'last':

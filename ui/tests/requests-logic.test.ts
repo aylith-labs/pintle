@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { RQCOLS } from '../src/model';
+import { isFailure, RQCOLS } from '../src/model';
 import {
 	anchoredScroll,
 	assignIds,
@@ -85,4 +85,11 @@ test('scroll holds the row being read when new requests land above it', () => {
 	expect(anchoredScroll(before, after, 0)).toBeNull();
 	expect(anchoredScroll(before, before, 3 * ROW_H)).toBeNull();
 	expect(anchoredScroll(before, ['x', 'y'], 3 * ROW_H)).toBeNull();
+});
+
+test('a failure is 400 and up except 499, or any aborted request', () => {
+	expect(isFailure({ status: 404 })).toBe(true);
+	expect(isFailure({ status: 499 })).toBe(false);
+	expect(isFailure({ status: 200, aborted: true })).toBe(true);
+	expect(isFailure({ status: 302 })).toBe(false);
 });

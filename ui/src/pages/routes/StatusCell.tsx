@@ -58,7 +58,7 @@ export function UnroutedStatus({ stats, now }: { stats: RouteStats; now: number 
 				[
 					'Which hosts',
 					<span key="which">
-						Not recorded <span className="nb">needs backend</span>
+						Recent ones are in Requests; the counter keeps no names <span className="nb">needs backend</span>
 					</span>,
 				],
 			]}
