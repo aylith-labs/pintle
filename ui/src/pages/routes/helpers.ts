@@ -1,3 +1,4 @@
+import { ago, fmtN } from '../../format';
 import { type HostPath, type HostStatus, type ModelHost, SRC } from '../../model';
 import type { View } from '../../state';
 
@@ -16,12 +17,30 @@ export const isPool = (paths: HostPath[]) => paths.length > 1 && paths.every((pa
 
 export const nounFor = (paths: HostPath[]) => (isPool(paths) ? 'replicas' : 'paths');
 
-/** One plain sentence under the status word in its hover card: the rule that produced it. */
-export function statusLede(host: Pick<ModelHost, 'status' | 'kind'>): string {
+/** The rule behind each status word, for the status hover card. */
+export const STATUS_RULES: Partial<Record<HostStatus, string>> = {
+	failing: 'Failing when more than half of the requests since start failed',
+	errors: 'Some errors when more than 1 in 10 requests since start failed',
+	ok: 'Answering while at most 1 in 10 requests since start failed',
+};
+
+/**
+ * One plain sentence under the status word in its hover card. With figures, it states them and when the
+ * last request came, since a status judged on figures since start can describe an hour-old burst.
+ */
+export function statusLede(
+	host: Pick<ModelHost, 'status' | 'kind'> & Partial<Pick<ModelHost, 'stats'>>,
+	now?: number,
+): string {
 	if (host.status === 'idle' && host.kind === 'tcp')
 		return 'pintle relays TCP connections and keeps no figures for them, so there is nothing to judge.';
 	if (host.status === 'idle' && host.kind === 'pass')
 		return 'Traffic passes through to the other proxy untouched, so pintle keeps no figures for it.';
+	const stats = host.stats;
+	if (stats && now !== undefined && STATUS_RULES[host.status]) {
+		const total = stats.totalRequests;
+		return `${fmtN(stats.errorCount)} of ${fmtN(total)} ${total === 1 ? 'request' : 'requests'} since start failed. The last request came ${ago(stats.lastRequestAt, now)}.`;
+	}
 	const ledes: Record<HostStatus, string> = {
 		notrouted: 'Declared under expect: in routes.yaml, but no container or file route answers for it.',
 		down: 'Every replica fails its readiness probe, so pintle has nowhere to send requests.',
@@ -34,16 +53,33 @@ export function statusLede(host: Pick<ModelHost, 'status' | 'kind'>): string {
 	return ledes[host.status];
 }
 
-const FILTER_LABELS: Record<string, string> = {
-	passthrough: 'Passthrough',
-	expect: 'Declared only',
-	http: 'HTTP',
-	tcp: 'TCP',
-	pass: 'Passthrough',
-	err: 'Failing',
-	warn: 'Degraded',
-	ok: 'Answering',
-	idle: 'Idle',
+/** A duration for people: `740 ms`, `19.7 s`, `17 min`, `2 h 5 min`. */
+export function readableMs(ms: number): string {
+	if (ms < 1000) return `${Math.round(ms)} ms`;
+	const seconds = ms / 1000;
+	if (seconds < 60) return `${seconds < 10 ? seconds.toFixed(2) : seconds.toFixed(1)} s`;
+	const minutes = Math.round(seconds / 60);
+	if (minutes < 60) return `${minutes} min`;
+	return `${Math.floor(minutes / 60)} h${minutes % 60 ? ` ${minutes % 60} min` : ''}`;
+}
+
+/** Filter option labels; a filter's pill says exactly what its option says. */
+export const FILTER_LABELS: Record<'src' | 'kind' | 'stf', Record<string, string>> = {
+	src: {
+		docker: SRC.docker,
+		traefik: SRC.traefik,
+		caddy: SRC.caddy,
+		static: SRC.static,
+		passthrough: 'Passthrough',
+		expect: 'Declared only',
+	},
+	kind: { http: 'HTTP', tcp: 'TCP', pass: 'Passthrough' },
+	stf: {
+		err: 'Failing, down or not routed',
+		warn: 'Some errors or a replica down',
+		ok: 'Answering',
+		idle: 'Idle',
+	},
 };
 
 export type FilterField = 'src' | 'kind' | 'stf';
@@ -53,8 +89,7 @@ export function filterPills(view: Pick<View, FilterField>): { key: string; label
 	const pills: { key: string; label: string }[] = [];
 	for (const field of ['src', 'kind', 'stf'] as const) {
 		for (const value of view[field] ? view[field].split(',') : []) {
-			const label = field === 'src' ? (SRC[value] ?? FILTER_LABELS[value]) : FILTER_LABELS[value];
-			pills.push({ key: `${field}:${value}`, label: label ?? value });
+			pills.push({ key: `${field}:${value}`, label: FILTER_LABELS[field][value] ?? SRC[value] ?? value });
 		}
 	}
 	return pills;

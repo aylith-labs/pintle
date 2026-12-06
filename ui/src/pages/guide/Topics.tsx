@@ -1,9 +1,10 @@
-import { type ReactNode, useState } from 'react';
+import { Fragment, type ReactNode, useEffect, useRef } from 'react';
 import { Button } from '../../components/ui/Button';
 import { ButtonGroup } from '../../components/ui/ButtonGroup';
 import { Icon } from '../../components/ui/Icon';
 import { endpoints } from '../../data/endpoints';
 import { glossary } from '../../data/glossary';
+import { useMediaQuery } from '../../hooks';
 import { hostPath, modeName } from '../../model';
 import { navigate, setView, useView } from '../../state';
 import type { GuidePageProps } from '../types';
@@ -28,10 +29,24 @@ const FORMATS = [
 	{ value: 'caddy', label: 'Caddy labels' },
 	{ value: 'yaml', label: 'routes.yaml' },
 ];
+/** The same choices in a phone-width control: the full labels do not fit beside each other there. */
+const FORMATS_SHORT = [
+	{ value: 'pintle', label: 'pintle' },
+	{ value: 'traefik', label: 'Traefik' },
+	{ value: 'caddy', label: 'Caddy' },
+	{ value: 'yaml', label: 'YAML' },
+];
+const SHORT_FORMATS_QUERY = '(max-width: 480px)';
 
 const code = (text: string) => <code>{text}</code>;
+/** Plain text with `backticked` spans set as code. */
+const withCode = (text: string) =>
+	text.split(/(`[^`]+`)/).map((part, index) => (
+		// biome-ignore lint/suspicious/noArrayIndexKey: the parts of one fixed string, in order
+		<Fragment key={index}>{part.startsWith('`') && part.endsWith('`') ? code(part.slice(1, -1)) : part}</Fragment>
+	));
 
-type Facts = { domain: string; dashboardHost: string; dialects: string[]; routesPath: string; mode: string };
+type Facts = { domain: string; dashboardHost: string; dialects: string[]; routesPath: string; mode: string | null };
 
 function factsOf({ self, topology }: GuidePageProps): Facts {
 	const domain = self?.baseDomain || 'lvh.me';
@@ -40,16 +55,17 @@ function factsOf({ self, topology }: GuidePageProps): Facts {
 		dashboardHost: self?.dashboardHost || `pintle.${domain}`,
 		dialects: self?.labelDialects?.length ? self.labelDialects : ['pintle', 'traefik', 'caddy'],
 		routesPath: self?.routesFileHost || hostPath(self, self?.routesFile ?? '') || self?.routesFile || 'routes.yaml',
-		mode: modeName(self, topology),
+		mode: self || topology ? modeName(self, topology) : null,
 	};
 }
 
 function AddRoute({ facts }: { facts: Facts }) {
 	const [view] = useView();
+	const short = useMediaQuery(SHORT_FORMATS_QUERY);
 	const { domain } = facts;
 	const samples: Record<string, string> = {
 		pintle: `labels:\n  - pintle.host=app.${domain}\n  - pintle.port=5173        # optional: first EXPOSE port\n  - pintle.path=/api        # optional: path prefix\n  - pintle.strip=true       # optional: drop the prefix`,
-		traefik: `labels:\n  - traefik.enable=true\n  - traefik.http.routers.app.rule=Host(\`app.${domain}\`) && PathPrefix(\`/api\`)\n  - traefik.http.services.app.loadbalancer.server.port=5173`,
+		traefik: `labels:\n  - traefik.enable=true\n  - traefik.http.routers.app.rule=Host(\`app.${domain}\`) && PathPrefix(\`/api\`)\n  - traefik.http.services.app.loadbalancer.server.port=5173\n  - traefik.http.routers.app.middlewares=app-strip\n  - traefik.http.middlewares.app-strip.stripprefix.prefixes=/api`,
 		caddy: `labels:\n  - caddy=app.${domain}\n  - caddy.reverse_proxy={{upstreams 5173}}\n  - caddy.handle_path=/api/*    # path prefix + strip`,
 		yaml: `# ${facts.routesPath}\nroutes:\n  - host: app.${domain}\n    target: 5173            # port alone: localhost or host.docker.internal\n  - host: app.${domain}\n    path: /api\n    strip: true\n    target: http://api:8080`,
 	};
@@ -61,7 +77,7 @@ function AddRoute({ facts }: { facts: Facts }) {
 			</p>
 			<ButtonGroup
 				label="Format"
-				options={FORMATS}
+				options={short ? FORMATS_SHORT : FORMATS}
 				value={view.fmt in samples ? view.fmt : 'pintle'}
 				onChange={(fmt) => setView({ fmt })}
 			/>
@@ -77,7 +93,9 @@ function AddRoute({ facts }: { facts: Facts }) {
 						{code(dialect)}
 					</span>
 				))}
-				. Traefik rules also accept {code('HostRegexp(…)')} and the {code('scheme: h2c')} service label for gRPC.
+				. <Term name="Traefik" /> rules also accept {code('HostRegexp(…)')}, and the{' '}
+				{code('traefik.http.services.<name>.loadbalancer.server.scheme=h2c')} label (<Term name="h2c" />) serves{' '}
+				<Term name="gRPC" />.
 			</p>
 			<h3>Share one host by path</h3>
 			<p>
@@ -136,8 +154,9 @@ function Passthrough({ props }: { props: GuidePageProps }) {
 		<>
 			<h2>Passthrough and SNI</h2>
 			<p className="lede">
-				For a domain pintle should not own, the <Term name="SNI" /> router forwards the encrypted connection untouched,
-				so another proxy keeps its own certificates on the same port 443.
+				For a domain pintle should not own, the <Term name="SNI" /> router uses{' '}
+				<Term name="passthrough">passthrough</Term>: it forwards the encrypted connection untouched, so another proxy
+				keeps its own certificates on the same port 443.
 			</p>
 			<CodeBox text={'passthrough:\n  - domain: example.test\n    target: traefik        # or host:port'} />
 			<p className="gap-top">
@@ -153,7 +172,12 @@ function Flow({ facts }: { facts: Facts }) {
 		<>
 			<h2>How traffic flows</h2>
 			<p className="lede">
-				This machine runs in <b>{facts.mode}</b> mode. System draws the path with the ports in use now.
+				{facts.mode && (
+					<>
+						pintle runs <b>{facts.mode === 'Docker' ? 'in Docker' : facts.mode.toLowerCase()}</b> on this machine.{' '}
+					</>
+				)}
+				System draws the path with the ports in use now.
 			</p>
 			<Button icon="system" onClick={() => navigate('system')}>
 				Open the traffic path
@@ -165,8 +189,8 @@ function Flow({ facts }: { facts: Facts }) {
 			</p>
 			<h3>Host-native</h3>
 			<p>
-				{code('scripts/start.sh')} adds <Term name="iptables" /> (Linux) or pfctl (macOS) rules that redirect 443 and
-				80; {code('scripts/stop.sh')} removes them.
+				{code('scripts/start.sh')} adds <Term name="iptables" /> (Linux) or <Term name="pfctl" /> (macOS) rules that
+				redirect 443 and 80; {code('scripts/stop.sh')} removes them.
 			</p>
 			<h3>Static-only</h3>
 			<p>
@@ -199,7 +223,7 @@ function Api({ facts }: { facts: Facts }) {
 						<tr key={`${endpoint.method} ${endpoint.path}`}>
 							<td className="nowrap">{code(`${endpoint.method} ${endpoint.path}`)}</td>
 							<td className="wrap">
-								{endpoint.description}
+								{withCode(endpoint.description)}
 								{endpoint.params?.map((param) => (
 									<div key={param.name} className="faint">
 										{code(param.name)} ({param.type}
@@ -217,39 +241,64 @@ function Api({ facts }: { facts: Facts }) {
 }
 
 function Glossary() {
-	const [query, setQuery] = useState('');
+	const [view, setView] = useView();
+	const searchRef = useRef<HTMLInputElement>(null);
+	const query = view.gq;
 	const needle = query.trim().toLowerCase();
-	const entries = Object.entries(glossary).filter(
-		([key, entry]) => !needle || `${key} ${entry.term} ${entry.description}`.toLowerCase().includes(needle),
-	);
+	useEffect(() => {
+		const onKey = (event: globalThis.KeyboardEvent) => {
+			if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return;
+			const target = event.target as HTMLElement | null;
+			if (target?.closest('input,textarea,select,[contenteditable="true"]')) return;
+			event.preventDefault();
+			searchRef.current?.focus();
+		};
+		document.addEventListener('keydown', onKey);
+		return () => document.removeEventListener('keydown', onKey);
+	}, []);
+	const entries = Object.entries(glossary)
+		.filter(([key, entry]) => !needle || `${key} ${entry.term} ${entry.description}`.toLowerCase().includes(needle))
+		.sort(([left], [right]) => left.localeCompare(right, 'en', { sensitivity: 'base' }));
+	const clear = () => {
+		setView({ gq: '' });
+		searchRef.current?.focus();
+	};
 	return (
 		<>
 			<h2>Glossary</h2>
-			<p className="lede">Hover a dotted term anywhere in the Guide for its meaning.</p>
-			<label className={`input gloss-q${query ? ' has-q' : ''}`}>
+			<p className="lede">Hover or tap a dotted term anywhere in the Guide for its meaning.</p>
+			<label className={`input search gloss-q${query ? ' has-q' : ''}`}>
 				<span className="faint">
 					<Icon name="search" />
 				</span>
 				<input
+					ref={searchRef}
 					value={query}
-					onChange={(event) => setQuery(event.target.value)}
+					onChange={(event) => setView({ gq: event.target.value })}
+					onKeyDown={(event) => {
+						if (event.key !== 'Escape') return;
+						if (query) setView({ gq: '' });
+						else event.currentTarget.blur();
+					}}
 					placeholder="Find a term"
 					aria-label="Find a term"
 				/>
+				<span className="kbd">/</span>
+				<button type="button" className="clear" aria-label="Clear search" onClick={clear}>
+					<Icon name="x" size={14} />
+				</button>
 			</label>
 			{entries.length ? (
-				<dl className="kv">
+				<dl className="kv gloss">
 					{entries.map(([key, entry]) => (
 						<GlossaryRow key={key} name={key} term={entry.term} description={entry.description} />
 					))}
 				</dl>
 			) : (
-				<p className="muted">
-					No term matches “{query}”.{' '}
-					<Button variant="ghost" onClick={() => setQuery('')}>
-						Clear search
-					</Button>
-				</p>
+				<div className="gloss-empty">
+					<p className="muted">No term matches “{query.trim()}”.</p>
+					<Button onClick={clear}>Clear search</Button>
+				</div>
 			)}
 		</>
 	);
@@ -262,7 +311,8 @@ function GlossaryRow({ name, term, description }: { name: string; term: string; 
 				<b>{name}</b>
 			</dt>
 			<dd>
-				{term}: {description}
+				{term.toLowerCase() !== name.toLowerCase() && <span className="muted">{term}. </span>}
+				{description}
 			</dd>
 		</>
 	);

@@ -2,7 +2,7 @@ import { HoverCard, type HoverRow } from '../../components/ui/HoverCard';
 import { ago, fmtN, pct } from '../../format';
 import { type ModelHost, STC, STW } from '../../model';
 import type { RouteStats } from '../../types';
-import { statusLede } from './helpers';
+import { STATUS_RULES, statusLede } from './helpers';
 
 export function statusRows(host: ModelHost, now: number): HoverRow[] {
 	const stats = host.stats;
@@ -21,7 +21,11 @@ export function statusRows(host: ModelHost, now: number): HoverRow[] {
 		const ready = host.probes.filter((probe) => probe.state === 'ready').length;
 		rows.push(['Readiness probes', `${ready} of ${host.probes.length} ready`]);
 	}
-	if (stats) {
+	const rule = STATUS_RULES[host.status];
+	if (stats && rule) {
+		// The lede already states the counts and the last request; the grid adds the rule and its exception.
+		rows.push(['Rule', rule], ['Not counted', '499 client-closed']);
+	} else if (stats) {
 		rows.push(
 			[
 				'Errors since start',
@@ -36,18 +40,37 @@ export function statusRows(host: ModelHost, now: number): HoverRow[] {
 	return rows;
 }
 
+/**
+ * A row's status trigger: hover opens its card, but it is no Tab stop (`inRow`), so a host costs one
+ * Tab; the details pane carries the same facts and its copy stays focusable.
+ */
+function rowTrigger(tone: string, word: string) {
+	return (
+		<button type="button" tabIndex={-1} className={`hc-trigger st ${tone}`}>
+			<span className={`dot ${tone}`} />
+			{word}
+		</button>
+	);
+}
+
 /** Dot and status word; hovering or focusing it explains the word and the figures behind it. */
-export function StatusCell({ host, now }: { host: ModelHost; now: number }) {
+export function StatusCell({ host, now, inRow = false }: { host: ModelHost; now: number; inRow?: boolean }) {
 	const tone = STC[host.status];
 	return (
-		<HoverCard title={STW[host.status]} lede={statusLede(host)} rows={statusRows(host, now)} className={`st ${tone}`}>
+		<HoverCard
+			title={STW[host.status]}
+			lede={statusLede(host, now)}
+			rows={statusRows(host, now)}
+			className={`st ${tone}`}
+			trigger={inRow ? rowTrigger(tone, STW[host.status]) : undefined}
+		>
 			<span className={`dot ${tone}`} />
 			{STW[host.status]}
 		</HoverCard>
 	);
 }
 
-export function UnroutedStatus({ stats, now }: { stats: RouteStats; now: number }) {
+export function UnroutedStatus({ stats, now, inRow = false }: { stats: RouteStats; now: number; inRow?: boolean }) {
 	return (
 		<HoverCard
 			title="Not routed"
@@ -55,14 +78,10 @@ export function UnroutedStatus({ stats, now }: { stats: RouteStats; now: number 
 			rows={[
 				['Since start', `${fmtN(stats.totalRequests)} requests`],
 				['Last', ago(stats.lastRequestAt, now)],
-				[
-					'Which hosts',
-					<span key="which">
-						Recent ones are in Requests; the counter keeps no names <span className="nb">needs backend</span>
-					</span>,
-				],
+				['Which hosts', 'Recent ones show in Requests as 404s; this counter keeps no names'],
 			]}
 			className="st err"
+			trigger={inRow ? rowTrigger('err', 'Not routed') : undefined}
 		>
 			<span className="dot err" />
 			Not routed

@@ -1,41 +1,72 @@
+import { Fragment, type ReactNode } from 'react';
 import { Button, IconButton } from '../../components/ui/Button';
 import { Callout } from '../../components/ui/Callout';
 import { CopyButton } from '../../components/ui/CopyButton';
 import { Icon } from '../../components/ui/Icon';
 import { KvGrid } from '../../components/ui/KvGrid';
 import { abs, ago, fmtN } from '../../format';
-import { statusClass } from '../../model';
+import { isFailure, statusClass } from '../../model';
 import { navigate } from '../../state';
 import type { ProxyRequest } from '../../types';
-import { curlOf, statusMeaning } from './logic';
+import { curlOf, msText, statusMeaning } from './logic';
 
 type Props = {
 	request: ProxyRequest;
 	now: number;
 	/** The request has left the kept buffer since it was selected; these are its last-seen details. */
 	dropped: boolean;
-	onBack: () => void;
+	/** The host has a route, so Routes can show it. */
+	routed: boolean;
+	onClose: () => void;
 };
 
-export function RequestDetail({ request, now, dropped, onBack }: Props) {
-	const failed = request.status >= 500;
+/** A path that may wrap after `/`, `?`, `&` and `=`, never inside a word. */
+function Breakable({ text }: { text: string }) {
+	const parts = text.split(/(?<=[/?&=])/);
 	return (
 		<>
-			<div className="dt-head">
+			{parts.map((part, at) => (
+				// biome-ignore lint/suspicious/noArrayIndexKey: the parts of one fixed string, never reordered
+				<Fragment key={at}>
+					{part}
+					{at < parts.length - 1 && <wbr />}
+				</Fragment>
+			))}
+		</>
+	);
+}
+
+/** Why a failed request failed, as far as pintle can say. */
+function whyFailed(request: ProxyRequest): ReactNode {
+	if (request.aborted)
+		return 'It ended early: the response stopped before it was complete. Which side closed it is not recorded by pintle.';
+	if (request.status >= 500)
+		return `Status ${request.status}${statusMeaning(request.status)}. The cause (refused, timed out, reset) is not recorded by pintle.`;
+	return `Status ${request.status}${statusMeaning(request.status)}. The reason is not recorded by pintle.`;
+}
+
+export function RequestDetail({ request, now, dropped, routed, onClose }: Props) {
+	const failed = isFailure(request);
+	return (
+		<>
+			<div className="dt-head rq-dt">
 				<div className="dt-title">
-					<IconButton icon="back" label="Back to requests" className="back" onClick={onBack} />
+					<IconButton icon="back" label="Back to requests" className="back" onClick={onClose} />
 					<h2 tabIndex={-1}>
-						{request.method} <span className="mono">{request.path}</span>
+						{request.method}{' '}
+						<span className="mono rq-path">
+							<Breakable text={request.path} />
+						</span>
 					</h2>
+					<IconButton icon="x" label="Close details" tip="Close details (Esc)" className="rq-close" onClick={onClose} />
 				</div>
 				<div className="dt-sub">
 					<span className={statusClass(request.status)}>{request.status}</span>
+					{request.aborted && <span className="rq-ab-sub">ended early</span>}
 					<span className="muted">{ago(request.timestamp, now)}</span>
 				</div>
 				<div className="dt-acts">
-					<Button onClick={() => navigate('routes', { host: request.hostname })}>
-						Open {request.hostname} in Routes
-					</Button>
+					{routed && <Button onClick={() => navigate('routes', { host: request.hostname })}>Open in Routes</Button>}
 					<CopyButton text={curlOf(request)} label="Copy as curl" />
 				</div>
 			</div>
@@ -47,28 +78,25 @@ export function RequestDetail({ request, now, dropped, onBack }: Props) {
 					<p>pintle dropped it to make room for newer ones; this is what the list showed when you last saw it.</p>
 				</Callout>
 			)}
-			<div className="dt-sec">
+			<div className="dt-sec rq-dt">
 				<KvGrid
 					rows={[
 						['Host', request.hostname],
 						[
 							'Path',
 							<>
-								<code>{request.path}</code> <span className="faint">query string not kept</span>
+								<code className="rq-path">
+									<Breakable text={request.path} />
+								</code>{' '}
+								<span className="faint">query string not kept</span>
 							</>,
 						],
-						['Sent to', <code key="to">{request.target}</code>],
+						['Target', <code key="to">{request.target}</code>],
 						['Status', `${request.status}${statusMeaning(request.status)}`],
-						['Duration', `${fmtN(Math.round(request.durationMs))} ms`, 'num'],
+						['Duration', `${msText(request.durationMs, fmtN)} ms`, 'num'],
 						['Size', request.bytes == null ? '—' : `${fmtN(request.bytes)} bytes`, 'num'],
-						request.aborted && ['Ended early', 'The response stopped before it was complete'],
 						['At', abs(request.timestamp)],
-						failed && [
-							'Why it failed',
-							<>
-								Not recorded (refused, timeout, reset) <span className="nb">needs backend</span>
-							</>,
-						],
+						failed && ['Why it failed', whyFailed(request)],
 					]}
 				/>
 			</div>

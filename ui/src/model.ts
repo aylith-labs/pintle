@@ -261,7 +261,7 @@ export const RCOLS: Record<RouteColumn, ColumnDef> = {
 	target: { label: 'Target' },
 	rate: { label: 'Errors (since start)', short: 'Errors', right: true },
 	reqs: { label: 'Requests', right: true },
-	avg: { label: 'Avg (ms)', right: true },
+	avg: { label: 'Avg time', right: true },
 	last: { label: 'Last request' },
 	cont: { label: 'Container' },
 };

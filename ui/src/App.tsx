@@ -24,7 +24,7 @@ import { GuidePage } from './pages/GuidePage';
 import { RequestsPage } from './pages/RequestsPage';
 import { RoutesPage } from './pages/RoutesPage';
 import { SystemPage } from './pages/SystemPage';
-import { TABS, type Tab, useTab } from './state';
+import { buildHash, getView, TABS, type Tab, useTab } from './state';
 import type { ProxySelf, ProxyStats, ProxyTopology } from './types';
 
 /** What the unreachable screen needs from earlier visits, kept in this browser. */
@@ -92,18 +92,41 @@ export function App() {
 					<span>pintle</span>
 				</div>
 				<div className="pt-tabs" role="tablist" aria-label="Pages">
-					{TABS.map(([id, label]) => (
-						<button
+					{TABS.map(([id, label], at) => (
+						// A real link, so Ctrl/middle-click opens the tab in a new browser tab; a plain click stays in place.
+						<a
 							key={id}
-							type="button"
+							href={buildHash(id, getView())}
 							role="tab"
 							className="pt-tab"
 							aria-selected={id === tab}
-							onClick={() => go(id)}
+							tabIndex={id === tab ? 0 : -1}
+							onClick={(event) => {
+								if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+								event.preventDefault();
+								go(id);
+							}}
+							onKeyDown={(event) => {
+								const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+								const index =
+									event.key === 'Home'
+										? 0
+										: event.key === 'End'
+											? TABS.length - 1
+											: step
+												? (at + step + TABS.length) % TABS.length
+												: -1;
+								if (index < 0) return;
+								event.preventDefault();
+								const next = TABS[index][0];
+								go(next);
+								const links = event.currentTarget.parentElement?.querySelectorAll<HTMLElement>('[role=tab]');
+								links?.[index]?.focus();
+							}}
 						>
 							{label}
 							{id === 'routes' && model && <span className="cnt">{model.hosts.length}</span>}
-						</button>
+						</a>
 					))}
 				</div>
 				<label className="pt-tabpick">
@@ -130,6 +153,8 @@ export function App() {
 							model={model}
 							onSystem={() => go('system')}
 							onProblems={() => go('routes', { prob: 1 })}
+							problemsListed={tab === 'routes' && !!getView().prob}
+							requestsPaused={tab === 'requests' && !getView().live}
 						/>
 					)}
 					<IconButton
@@ -178,12 +203,27 @@ type ChipsProps = {
 	model: Model;
 	onSystem: () => void;
 	onProblems: () => void;
+	/** Routes is open with Problems only on: the chip says so instead of offering it. */
+	problemsListed: boolean;
+	/** Requests is open and paused: the refresh chip says so rather than "Live". */
+	requestsPaused: boolean;
 };
 
-function StatusChips({ topology, self, stats, model, onSystem, onProblems }: ChipsProps) {
+function StatusChips({
+	topology,
+	self,
+	stats,
+	model,
+	onSystem,
+	onProblems,
+	problemsListed,
+	requestsPaused,
+}: ChipsProps) {
 	const now = useNow(1000);
 	const mode = modeName(self.data, topology);
-	const sinceRead = self.data && self.lastOkAt ? Math.max(0, (now - self.lastOkAt) / 1000) : 0;
+	// Uptime counts on from the last read only while reads succeed; unreachable, it stays as last known.
+	const selfStale = self.failure !== null;
+	const sinceRead = self.data && self.lastOkAt && !selfStale ? Math.max(0, (now - self.lastOkAt) / 1000) : 0;
 	const uptime = model.uptime + sinceRead;
 	const statsStale = stats.failure !== null;
 	const problems = model.problems;
@@ -198,7 +238,7 @@ function StatusChips({ topology, self, stats, model, onSystem, onProblems }: Chi
 				]}
 				extra={<div className="tipnote">Click for the System tab.</div>}
 				trigger={
-					<Chip className="wide-only" icon="system" onClick={onSystem}>
+					<Chip className="wide-only" icon="runtime" onClick={onSystem}>
 						<b>{mode}</b>
 					</Chip>
 				}
@@ -206,8 +246,10 @@ function StatusChips({ topology, self, stats, model, onSystem, onProblems }: Chi
 			<HoverCard
 				title="Running since"
 				rows={[
-					['Started', abs(now - uptime * 1000)],
+					// From the last read, not from now, so the start time holds still between reads.
+					['Started', abs((self.lastOkAt ?? now) - model.uptime * 1000)],
 					['Uptime', dur(uptime)],
+					selfStale && ['As of', self.lastOkAt ? abs(self.lastOkAt) : 'never read'],
 				]}
 				trigger={
 					<button type="button" className="chip wide-only">
@@ -227,9 +269,13 @@ function StatusChips({ topology, self, stats, model, onSystem, onProblems }: Chi
 				]}
 				trigger={
 					<button type="button" className="chip wide-only">
-						<span className={`dot ${statsStale ? 'warn' : 'ok'}`} />
+						<span className={`dot ${statsStale ? 'warn' : requestsPaused ? 'idle' : 'ok'}`} />
 						{!statsStale ? (
-							'Live'
+							requestsPaused ? (
+								'Requests paused'
+							) : (
+								'Live'
+							)
 						) : stats.lastOkAt ? (
 							<>
 								Figures from <b>{ago(stats.lastOkAt, now)}</b>
@@ -248,7 +294,7 @@ function StatusChips({ topology, self, stats, model, onSystem, onProblems }: Chi
 						['Hosts', String(model.hosts.filter((host) => host.problem).length)],
 						!!model.unrouted?.totalRequests && ['Unknown hosts', 'requests arrived for hostnames with no route'],
 					]}
-					extra={<div className="tipnote">Click to list them on Routes.</div>}
+					extra={<div className="tipnote">{problemsListed ? 'Listed below.' : 'Click to list them on Routes.'}</div>}
 					trigger={
 						<Chip tone="err" icon="warn" onClick={onProblems}>
 							<b className="num">{problems}</b>
@@ -273,7 +319,6 @@ function StatusChips({ topology, self, stats, model, onSystem, onProblems }: Chi
 }
 
 function StaleBanner({ feeds }: { feeds: Feed[] }) {
-	const now = useNow(1000);
 	const first = feeds[0];
 	const since = first.read.lastOkAt;
 	const names = feeds.map((feed) => feed.noun).join(' and ');
@@ -282,11 +327,10 @@ function StaleBanner({ feeds }: { feeds: Feed[] }) {
 			<Icon name="warn" />
 			<span className="grow">
 				<b>
-					{names[0].toUpperCase() + names.slice(1)} stopped refreshing{since ? ` ${ago(since, now)}` : ''}.
+					{names[0].toUpperCase() + names.slice(1)} stopped refreshing{since ? ` at ${clock(since)}` : ''}.
 				</b>{' '}
 				<span className="muted">
-					{feeds.map((feed) => `GET ${feed.path}: ${feed.read.failure}.`).join(' ')}
-					{since ? ` Showing ${first.noun} from ${clock(since)}.` : ''}
+					{[...new Set(feeds.map((feed) => feed.read.failure))].join('; ')}. Retrying on its own.
 				</span>
 			</span>
 			<Button

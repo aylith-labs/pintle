@@ -8,20 +8,22 @@ import { Skeleton } from '../../components/ui/Skeleton';
 import { Tip } from '../../components/ui/Tip';
 import { abs, ago, fmtN, pct } from '../../format';
 import { useRequests } from '../../hooks';
-import { type ModelHost, STC, srcLabel, statusClass } from '../../model';
+import { hostPath, type ModelHost, STC, srcLabel, statusClass } from '../../model';
 import { navigate } from '../../state';
 import type { ProxySelf, RouteStats } from '../../types';
-import { checkCommand, isPool } from './helpers';
+import { checkCommand, isPool, readableMs } from './helpers';
 import { StatusCell, UnroutedStatus } from './StatusCell';
 
 const LATEST = 8;
 
+/** Phones get a Back arrow (the pane covers the list); wider screens a close button. Escape closes it too. */
 function Heading({ title, onBack, children }: { title: string; onBack: () => void; children?: ReactNode }) {
 	return (
 		<div className="dt-title">
 			<IconButton className="back" icon="back" label="Back to hosts" onClick={onBack} />
 			<h2 tabIndex={-1}>{title}</h2>
 			{children}
+			<IconButton className="close" icon="x" label="Close details" tip="Close details (Esc)" onClick={onBack} />
 		</div>
 	);
 }
@@ -95,7 +97,10 @@ export function HostDetail({ host, self, now, onBack }: Props) {
 
 function routeRows(host: ModelHost, self: ProxySelf | null): KvRow[] {
 	const stats = host.stats;
-	const routesFile = self?.routesFileHost || self?.routesFile;
+	// The path on this machine when pintle knows it; inside a container, say so rather than pass it off as a host path.
+	const onHost = self?.routesFileHost || hostPath(self, self?.routesFile ?? '');
+	const routesFile = onHost || self?.routesFile;
+	const inContainer = !onHost && !!self?.inDocker;
 	const rows: KvRow[] = [
 		[
 			'Defined by',
@@ -111,10 +116,9 @@ function routeRows(host: ModelHost, self: ProxySelf | null): KvRow[] {
 					<>
 						{' '}
 						in <code>{routesFile}</code>
+						{inContainer && <span className="faint"> inside the container</span>}
 					</>
 				)}
-				<br />
-				<span className="faint">The exact label or line</span> <span className="nb">needs backend</span>
 			</>,
 		],
 	];
@@ -132,22 +136,19 @@ function routeRows(host: ModelHost, self: ProxySelf | null): KvRow[] {
 			[
 				'Avg response',
 				<>
-					{fmtN(Math.round(stats.avgDurationMs))} ms since start <span className="faint">p95</span>{' '}
-					<span className="nb">needs backend</span>
+					{readableMs(stats.avgDurationMs)} since start
+					{stats.avgDurationMs > 10_000 && (
+						<>
+							<br />
+							<span className="faint">Long-lived connections (WebSocket, streaming) raise it</span>
+						</>
+					)}
 				</>,
 				'num',
 			],
 		);
 	} else if (host.kind === 'tcp') {
-		rows.push(
-			['Listens on', `:${host.listenPort}`, 'num'],
-			[
-				'Traffic',
-				<>
-					No per-connection figures <span className="nb">needs backend</span>
-				</>,
-			],
-		);
+		rows.push(['Listens on', `:${host.listenPort}`, 'num']);
 	} else if (host.kind === 'pass') {
 		rows.push(['Traffic', 'Passes through untouched; pintle sees no requests']);
 	} else rows.push(['Requests', 'None since start']);
@@ -200,9 +201,7 @@ function PathsSection({ host }: { host: ModelHost }) {
 									{path.strip && <span className="faint"> strip</span>}
 								</td>
 								<td className="wrap">
-									<code style={{ whiteSpace: 'nowrap' }}>
-										{pool && withProbes ? path.target.replace(/^https?:\/\//, '') : path.target}
-									</code>
+									<code>{pool && withProbes ? path.target.replace(/^https?:\/\//, '') : path.target}</code>
 									{path.container && (
 										<>
 											<br />
@@ -243,7 +242,8 @@ function LatestRequests({ host, now }: { host: string; now: number }) {
 	return (
 		<div className="dt-sec">
 			<h3>
-				Latest requests <span className="cnt">{all ? recent.length : '…'}</span>
+				Latest requests{' '}
+				{all ? recent.length > 0 && <span className="cnt">{recent.length}</span> : <span className="cnt">…</span>}
 			</h3>
 			{!all ? (
 				read.failure ? (
@@ -258,7 +258,7 @@ function LatestRequests({ host, now }: { host: string; now: number }) {
 							<th>When</th>
 							<th>Path</th>
 							<th className="r">Status</th>
-							<th className="r">ms</th>
+							<th className="r">Time (ms)</th>
 						</tr>
 					</thead>
 					<tbody>
@@ -309,27 +309,37 @@ export function UnroutedDetail({ stats, now, onBack }: { stats: RouteStats; now:
 							</>,
 						],
 						['Answered', '404 from pintle; no upstream was tried'],
-						[
-							'Which hostnames',
-							<>
-								The last 1,000 requests show them in Requests (404, no target); the counter keeps no names.{' '}
-								<span className="nb">needs backend</span>
-							</>,
-						],
+						['Which hostnames', 'Recent ones show in Requests as 404s with no target; this counter keeps no names'],
 					]}
 				/>
 			</div>
 			<div className="dt-sec">
 				<h3>Usual causes</h3>
 				<Callout>
-					<p>A container stopped, so its labels left with it.</p>
-					<p>A typo in the hostname, or a host declared on another machine.</p>
-					<p>A browser tab still polling a host that was renamed.</p>
+					<ul className="causes">
+						<li>A container stopped, so its labels left with it.</li>
+						<li>A typo in the hostname, or a host declared on another machine.</li>
+						<li>A browser tab still polling a host that was renamed.</li>
+					</ul>
 				</Callout>
 			</div>
 			<div className="dt-sec">
-				<Button onClick={() => navigate('requests', { rq: '', rsort: 'when', rdir: 'desc' })}>
-					Open Requests, newest first
+				<Button
+					onClick={() =>
+						navigate('requests', {
+							rq: '',
+							scls: '4xx',
+							meth: '',
+							dur: '',
+							range: '',
+							fail: 0,
+							req: '',
+							rsort: 'when',
+							rdir: 'desc',
+						})
+					}
+				>
+					Show 4xx requests, newest first
 				</Button>
 			</div>
 		</>

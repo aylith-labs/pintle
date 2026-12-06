@@ -14,68 +14,65 @@ export const glossary: Record<string, GlossaryEntry> = {
 		description:
 			'Translates human-readable domain names (like lvh.me) into IP addresses that computers use to connect.',
 	},
-	goroutine: {
-		term: 'Goroutine',
+	gRPC: {
+		term: 'gRPC',
 		description:
-			'A lightweight thread managed by the Go runtime. Each goroutine uses ~2 KB of stack memory, allowing millions of concurrent tasks without the overhead of OS threads.',
+			'A remote-call protocol that runs over HTTP/2. pintle proxies it when the route speaks h2c to the backend.',
+	},
+	h2c: {
+		term: 'HTTP/2 cleartext',
+		description:
+			'HTTP/2 without TLS, used between pintle and a backend (for example a gRPC server). The browser side stays HTTPS.',
+	},
+	passthrough: {
+		term: 'passthrough',
+		description:
+			'Handing a connection to another proxy still encrypted, chosen by its SNI name, so that proxy answers with its own certificate.',
+	},
+	pfctl: {
+		term: 'pfctl',
+		description:
+			"The macOS firewall's control tool. Host-native pintle uses it to send ports 443 and 80 to its own ports.",
+	},
+	Traefik: {
+		term: 'Traefik',
+		description:
+			'Another reverse proxy. pintle reads its container labels, and can pass a domain to a running Traefik untouched.',
 	},
 	HMR: {
 		term: 'Hot Module Replacement',
 		description:
 			'A development feature that updates code in the browser without a full page reload, preserving application state.',
 	},
-	HTTP: {
-		term: 'Hypertext Transfer Protocol',
-		description:
-			'The foundation protocol of the web. Defines how browsers request pages and servers respond with content.',
-	},
 	HTTPS: {
 		term: 'HTTP Secure',
 		description:
-			'HTTP encrypted with TLS. All traffic between browser and server is encrypted, preventing eavesdropping.',
-	},
-	IP: {
-		term: 'Internet Protocol',
-		description: 'The network protocol that assigns addresses to devices and routes packets between them.',
-	},
-	'I/O': {
-		term: 'Input/Output',
-		description:
-			'Operations that read or write data — network requests, file access, database queries. In async runtimes, I/O is non-blocking so the program can handle other work while waiting.',
+			'The web protocol (HTTP) encrypted with TLS, so nothing between the browser and the server can read the traffic.',
 	},
 	iptables: {
 		term: 'iptables',
 		description:
-			"A Linux kernel firewall tool that can redirect network traffic. Used here to forward ports 443/80 to the proxy's high ports.",
+			'The Linux firewall. Host-native pintle uses it to send ports 443 and 80 to its own unprivileged ports.',
 	},
 	mkcert: {
 		term: 'mkcert',
 		description:
 			'A tool that creates locally-trusted TLS certificates for development. No configuration needed — certificates are automatically trusted by the system.',
 	},
-	NAT: {
-		term: 'Network Address Translation',
-		description:
-			'A method of remapping network addresses. Used by iptables to redirect traffic from standard ports to proxy ports.',
-	},
 	SNI: {
 		term: 'Server Name Indication',
 		description:
 			'A TLS extension that sends the target hostname in plaintext during the handshake, allowing a single server to route traffic to different backends based on the requested domain.',
 	},
-	SSL: {
-		term: 'Secure Sockets Layer',
-		description: 'The predecessor to TLS. The term is still commonly used but modern connections use TLS.',
-	},
 	TCP: {
 		term: 'Transmission Control Protocol',
 		description:
-			'A reliable transport protocol that ensures data arrives in order and without errors. HTTP and TLS run on top of TCP.',
+			'The transport under the web and most databases: a connection that delivers bytes in order and without errors. HTTP and TLS run on top of it.',
 	},
 	TLS: {
 		term: 'Transport Layer Security',
 		description:
-			'The cryptographic protocol that provides encrypted communication over a network. Successor to SSL, used for HTTPS connections.',
+			'The cryptographic protocol that encrypts a connection; HTTPS is HTTP over TLS. It replaced the older SSL.',
 	},
 	WSL: {
 		term: 'Windows Subsystem for Linux',

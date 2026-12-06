@@ -42,7 +42,7 @@ body {
 		--line2: #d4d4d8;
 		--text: #18181b;
 		--muted: #5f5f68;
-		--faint: #8b8b94;
+		--faint: #6b6b75;
 		--accent: #4f46e5;
 		--accent-bg: #eef2ff;
 		--accent-line: #c7d2fe;
@@ -72,7 +72,7 @@ body {
 		--line2: #3f3f46;
 		--text: #f4f4f5;
 		--muted: #a8a8b2;
-		--faint: #7c7c86;
+		--faint: #8f8f99;
 		--accent: #a5b4fc;
 		--accent-bg: #1e1b4b;
 		--accent-line: #3730a3;
@@ -109,6 +109,16 @@ body {
 		container-type: inline-size;
 		container-name: pt;
 		position: relative;
+	}
+	/* Ultra-wide: the header bar spans the window, its content and the page below stay within 2400px. */
+	@container pt (min-width: 2440px) {
+		.pt > .pt-top,
+		.pt > .pt-body {
+			padding-inline: calc((100cqw - 2400px) / 2);
+		}
+		.pt > .pt-body > * {
+			border-inline: 1px solid var(--line);
+		}
 	}
 	.pt-layer {
 		position: fixed;
@@ -261,30 +271,49 @@ body {
 		border-radius: 4px;
 		padding: 0 5px;
 		color: var(--muted);
-		line-height: 16px;
+		height: 18px;
+		min-width: 18px;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		box-sizing: border-box;
 	}
+	/* The key hint and the clear button share the slot at the right edge: the hint shows only on an
+	   empty, unfocused input; the clear button only when there is text. */
 	.input .clear {
-		visibility: hidden;
+		display: none;
 		border: 0;
 		background: none;
 		padding: 2px;
 		border-radius: 4px;
 		color: var(--muted);
-		display: inline-flex;
+		align-items: center;
+		justify-content: center;
 	}
 	.input.has-q .clear {
-		visibility: visible;
+		display: inline-flex;
 	}
-	.input.has-q .kbd {
+	.input.has-q .kbd,
+	.input:focus-within .kbd {
 		display: none;
 	}
 	.seg {
 		display: inline-flex;
 		border: 1px solid var(--line2);
 		border-radius: var(--r-ctl);
-		overflow: hidden;
 		height: var(--h);
 		flex: none;
+	}
+	/* No overflow clip on the group, so a focused option's ring shows in full. */
+	.seg button:first-child {
+		border-radius: calc(var(--r-ctl) - 1px) 0 0 calc(var(--r-ctl) - 1px);
+	}
+	.seg button:last-child {
+		border-radius: 0 calc(var(--r-ctl) - 1px) calc(var(--r-ctl) - 1px) 0;
+	}
+	.seg button:focus-visible {
+		outline-offset: -2px;
+		position: relative;
 	}
 	.seg button {
 		border: 0;
@@ -298,7 +327,8 @@ body {
 	.seg button[aria-pressed="true"],
 	.seg button[aria-pressed="true"]:hover {
 		background: var(--accent-bg);
-		color: var(--text);
+		color: var(--accent);
+		box-shadow: inset 0 0 0 1px var(--accent-line);
 	}
 	.seg button:not([aria-pressed="true"]):hover {
 		background: var(--sunk);
@@ -439,6 +469,7 @@ body {
 		gap: 2px;
 	}
 	.pt-tab {
+		text-decoration: none;
 		border: 0;
 		background: none;
 		padding: 0 12px;
@@ -471,6 +502,10 @@ body {
 		padding: 0 28px 0 10px;
 		font-size: 16px;
 		font-weight: 600;
+	}
+	/* Header chips share the theme button's height, one control height across the bar. */
+	.pt-status .chip {
+		height: var(--h);
 	}
 	.pt-status {
 		margin-left: auto;
@@ -575,6 +610,9 @@ body {
 		inset: 0 -4px;
 	}
 	.pt-splitter:hover,
+	.pt-tab:focus-visible {
+		outline-offset: -3px;
+	}
 	.pt-splitter:focus-visible,
 	.pt-splitter.drag {
 		background: var(--accent);
@@ -582,7 +620,8 @@ body {
 	}
 	.pt-detail {
 		flex: none;
-		width: var(--pt-dw, 440px);
+		/* Grows with the window until the user drags it; --pt-dw then holds their width. */
+		width: var(--pt-dw, clamp(340px, 30cqw, 720px));
 		min-width: 320px;
 		max-width: 70%;
 		min-height: 0;
@@ -597,6 +636,32 @@ body {
 		text-align: center;
 		color: var(--muted);
 		max-width: 280px;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 8px;
+	}
+	.pt-detail-empty p {
+		margin: 0;
+	}
+	@container pt (max-width: 1279px) {
+		.pt-detail {
+			width: var(--pt-dw, clamp(340px, 38cqw, 440px));
+		}
+	}
+	/* Below 1440px an empty details pane would cost the list the room its columns need: it opens on selection. */
+	@container pt (max-width: 1439px) {
+		.pt-detail.is-empty,
+		.pt-splitter:has(+ .pt-detail.is-empty) {
+			display: none;
+		}
+	}
+	.seg.seg-fill {
+		display: flex;
+		width: 100%;
+	}
+	.seg.seg-fill button {
+		flex: 1;
 	}
 	/* ---------- tables ---------- */
 	table.pt-t {
@@ -963,7 +1028,17 @@ body {
 		text-align: right;
 		font-variant-numeric: tabular-nums;
 	}
+	.collist-set {
+		border: 0;
+		margin: 0;
+		padding: 0;
+		min-width: 0;
+	}
+	.collist-set:disabled {
+		opacity: 0.55;
+	}
 	.mini td {
+		overflow-wrap: anywhere;
 		padding: 6px 8px 6px 0;
 		border-top: 1px solid var(--line);
 		vertical-align: top;
@@ -1013,17 +1088,30 @@ body {
 		padding: 16px;
 		display: grid;
 		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+		grid-auto-flow: row dense;
 		gap: 16px;
 		align-content: start;
+		align-items: start;
+	}
+	/* Two columns: the traffic drawing takes a full row so it is never squeezed into a list.
+	   Three or more: columns of at least 480px, at most four, and the drawing takes two. */
+	.sys section.span-two,
+	.sys section.span-all {
+		grid-column: 1 / -1;
+	}
+	@container pt (min-width: 1560px) {
+		.sys {
+			grid-template-columns: repeat(auto-fill, minmax(max(480px, calc((100% - 48px) / 4)), 1fr));
+		}
+		.sys section.span-two {
+			grid-column: span 2;
+		}
 	}
 	.sys section {
 		background: var(--surface);
 		border: 1px solid var(--line);
 		border-radius: var(--r-panel);
 		min-width: 0;
-	}
-	.sys section.wide {
-		grid-column: 1 / -1;
 	}
 	.sys header {
 		display: flex;
@@ -1445,12 +1533,6 @@ body {
 			overflow: hidden;
 			clip: rect(0 0 0 0);
 		}
-		.path {
-			overflow-x: auto;
-		}
-		.path svg {
-			min-width: 640px;
-		}
 		.pt-status .wide-only {
 			display: none;
 		}
@@ -1677,7 +1759,7 @@ body {
 	.pn-list {
 		display: none;
 	}
-	@container (max-width: 440px) {
+	@container (max-width: 599px) {
 		.pn-wrap {
 			display: none;
 		}

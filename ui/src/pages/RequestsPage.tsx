@@ -5,7 +5,6 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { FilterPills } from '../components/ui/FilterPills';
 import { HoverCard } from '../components/ui/HoverCard';
 import { Icon } from '../components/ui/Icon';
-import { Skeleton } from '../components/ui/Skeleton';
 import { Splitter } from '../components/ui/Splitter';
 import { Tip } from '../components/ui/Tip';
 import { clock, fmtN } from '../format';
@@ -21,27 +20,28 @@ import {
 	sortReq,
 	splitList,
 } from '../model';
-import { useToggleIn, useView } from '../state';
+import { getView, useToggleIn, useView } from '../state';
 import type { ProxyRequest } from '../types';
 import {
 	assignIds,
 	bufferSpanSec,
 	classOf,
+	clip,
 	countBy,
 	filterPills,
+	joinWords,
 	methodOptions,
+	plainFailure,
 	spanText,
 	visibleColumns,
 } from './requests/logic';
 import { DetailEmpty, RequestDetail } from './requests/RequestDetail';
 import { RequestFilters } from './requests/RequestFilters';
-import { RequestList } from './requests/RequestList';
+import { RequestList, RequestSkeleton } from './requests/RequestList';
 import type { PageProps } from './types';
 import './requests/requests.css';
 
-const _OVERSCAN = 10;
-
-export function RequestsPage(_props: PageProps) {
+export function RequestsPage({ model }: PageProps) {
 	const [view, setView] = useView();
 	const toggleIn = useToggleIn();
 	const narrow = useNarrow();
@@ -85,6 +85,9 @@ export function RequestsPage(_props: PageProps) {
 		() => visibleColumns(narrow ? PHONE_COLS.requests : view.rcols, RQCOLS),
 		[narrow, view.rcols],
 	);
+	const routed = useMemo(() => new Set(model.hosts.map((host) => host.host)), [model.hosts]);
+	// "None were kept when you paused" is true only of a pause made here, not one a link carried in.
+	const pausedHere = useRef(false);
 
 	const pills = filterPills(view);
 	const nFilters = pills.length;
@@ -119,7 +122,30 @@ export function RequestsPage(_props: PageProps) {
 	const dropped = !selected && !!selectedId && lastSeen.current?.id === selectedId;
 	const shown = selected ?? (dropped ? (lastSeen.current?.request ?? null) : null);
 	const select = useCallback((id: string) => setView({ req: id }), [setView]);
-	const clearSelection = useCallback(() => setView({ req: '' }), [setView]);
+	// Closing the details hands focus back to the row that opened them (or the list's first row).
+	const closeDetails = useCallback(() => {
+		const id = getView().req;
+		setView({ req: '' });
+		requestAnimationFrame(() => {
+			const body = document.querySelector<HTMLElement>('.rq-body');
+			const row =
+				[...(body?.querySelectorAll<HTMLElement>('[data-req]') ?? [])].find((node) => node.dataset.req === id) ??
+				body?.querySelector<HTMLElement>('[data-req][tabindex="0"]');
+			row?.focus({ preventScroll: true });
+		});
+	}, [setView]);
+	// Escape closes the details from anywhere on the page except a field or an open popover (each handles its own).
+	useEffect(() => {
+		const onKey = (event: globalThis.KeyboardEvent) => {
+			if (event.key !== 'Escape' || event.defaultPrevented || !getView().req) return;
+			const target = event.target as HTMLElement | null;
+			if (target?.closest('input,textarea,select,[contenteditable="true"],.pt-layer,[role="dialog"]')) return;
+			event.preventDefault();
+			closeDetails();
+		};
+		document.addEventListener('keydown', onKey);
+		return () => document.removeEventListener('keydown', onKey);
+	}, [closeDetails]);
 
 	const sortBy = (key: RequestColumn) =>
 		setView((current) => ({
@@ -137,17 +163,18 @@ export function RequestsPage(_props: PageProps) {
 	const listKey = [view.rq, view.fail, view.meth, view.scls, view.dur, view.range, view.rsort, view.rdir].join('|');
 
 	const filtered = list.length !== all.length;
+	const noun = all.length === 1 ? 'request' : 'requests';
 	const countText = !data
 		? '\u00a0'
-		: filtered
-			? `${fmtN(list.length)} of ${fmtN(all.length)}`
-			: `${fmtN(all.length)} ${all.length === 1 ? 'request' : 'requests'}`;
+		: `${filtered ? `${fmtN(list.length)} of ` : ''}${fmtN(all.length)} ${noun}${live ? '' : `, paused at ${clock(frozenAt)}`}`;
 
+	// Names what emptied the list: "The search “x”, Failures only and the filters GET and 5xx hide all 1,000 kept requests."
 	const hid = [
-		view.rq && `search \u201c${view.rq}\u201d`,
+		view.rq && `the search \u201c${clip(view.rq)}\u201d`,
 		view.fail ? 'Failures only' : '',
-		nFilters ? `${nFilters} ${nFilters === 1 ? 'filter' : 'filters'}` : '',
+		nFilters ? `the ${nFilters === 1 ? 'filter' : 'filters'} ${joinWords(pills.map((pill) => pill.label))}` : '',
 	].filter(Boolean);
+	const hidText = joinWords(hid);
 
 	let body: ReactNode = null;
 	if (!data && read.failure) {
@@ -160,30 +187,19 @@ export function RequestsPage(_props: PageProps) {
 					</Button>
 				}
 			>
-				{`GET /api/requests: ${read.failure}.`}
+				{`${plainFailure(read.failure)}. pintle may be restarting; the list tries again every few seconds.`}
 			</EmptyState>
 		);
 	} else if (!data) {
-		body = (
-			<div className="rq-skel" aria-busy="true">
-				<span className="sr" role="status">
-					Loading requests
-				</span>
-				{SKELETON_WIDTHS.map((width) => (
-					<div key={width}>
-						<Skeleton width={width} height="14px" />
-						<Skeleton width="160px" height="14px" />
-						<Skeleton width="40px" height="14px" />
-					</div>
-				))}
-			</div>
-		);
+		body = null;
 	} else if (all.length === 0) {
 		body = (
 			<EmptyState title="No requests yet">
 				{live
 					? 'Requests show up here as soon as something is opened through pintle. It keeps the newest 1,000.'
-					: 'None were kept when you paused. Resume to see new ones.'}
+					: pausedHere.current
+						? 'None were kept when you paused. Resume to see new ones.'
+						: 'The list is paused. Resume to see new requests.'}
 			</EmptyState>
 		);
 	} else if (list.length === 0) {
@@ -193,19 +209,19 @@ export function RequestsPage(_props: PageProps) {
 				actions={
 					<>
 						{view.rq && <Button onClick={() => setView({ rq: '' })}>Clear search</Button>}
-						{view.fail ? <Button onClick={() => setView({ fail: 0 })}>Show all requests</Button> : null}
+						{view.fail ? <Button onClick={() => setView({ fail: 0 })}>Turn off Failures only</Button> : null}
 						{nFilters > 0 && <Button onClick={clearFilters}>Clear filters</Button>}
 					</>
 				}
 			>
-				{`${hid.join(', ')} hid all ${fmtN(all.length)} kept requests.`}
+				{`${hidText.charAt(0).toUpperCase()}${hidText.slice(1)} ${hid.length > 1 || (!view.rq && !view.fail && nFilters > 1) ? 'hide' : 'hides'} all ${fmtN(all.length)} kept ${noun}.`}
 			</EmptyState>
 		);
 	}
 
 	return (
 		<>
-			<div className="pt-tool">
+			<div className="pt-tool rq-tool">
 				<label className={`input search${view.rq ? ' has-q' : ''}`}>
 					<span className="faint">
 						<Icon name="search" />
@@ -235,15 +251,21 @@ export function RequestsPage(_props: PageProps) {
 						<Icon name="x" size={14} />
 					</button>
 				</label>
-				<Tip text="Status 400 and up; 499 (client closed) is not a failure">
+				<Tip text="Status 400 and up, or ended early; 499 (client closed) is not a failure">
 					<Button
 						icon="warn"
 						className="rq-fail"
 						pressed={!!view.fail}
-						aria-label="Failures only"
+						aria-label={
+							data ? `Failures only, ${fmtN(failN)} ${failN === 1 ? 'failure' : 'failures'}` : 'Failures only'
+						}
 						onClick={() => setView({ fail: view.fail ? 0 : 1 })}
 					>
-						<span className="lbl">Failures</span> <span className={`cnt${failN ? ' cnt-err' : ''}`}>{failN}</span>
+						<span className="lbl">Failures</span>{' '}
+						{/* No count before the first read: a 0 would claim there are none. The box stays, so nothing moves. */}
+						<span className={`cnt${failN ? ' cnt-err' : ''}${data ? '' : ' rq-pending'}`}>
+							{data ? fmtN(failN) : ''}
+						</span>
 					</Button>
 				</Tip>
 				<RequestFilters
@@ -252,11 +274,16 @@ export function RequestsPage(_props: PageProps) {
 					methodCounts={methodCounts}
 					classCounts={classCounts}
 					active={nFilters}
+					span={all.length > 1 ? span : 0}
 					onToggle={toggleIn}
 					onSet={setView}
 					onClear={clearFilters}
 				/>
-				<FilterPills pills={pills} onRemove={removePill} onClearAll={clearFilters} />
+				{pills.length > 0 && (
+					<div className="rq-pills">
+						<FilterPills pills={pills} onRemove={removePill} onClearAll={clearFilters} />
+					</div>
+				)}
 				<span className="sp" />
 				<HoverCard
 					className="count"
@@ -267,6 +294,7 @@ export function RequestsPage(_props: PageProps) {
 						['Now covers', data ? (all.length > 1 ? `${spanText(span)} of traffic` : 'too few to say') : '—'],
 						filtered && ['Shown', `${fmtN(list.length)}, after your search and filters`],
 						['Older ones', 'dropped; totals live on Routes'],
+						!live && ['Paused at', `${clock(frozenAt)}; new requests wait until you resume`],
 					]}
 				>
 					<span aria-live="polite">{countText}</span>
@@ -275,7 +303,10 @@ export function RequestsPage(_props: PageProps) {
 					icon={live ? 'pause' : 'play'}
 					className="rq-pause"
 					data-paused={!live}
-					onClick={() => setView({ live: live ? 0 : 1 })}
+					onClick={() => {
+						pausedHere.current = live;
+						setView({ live: live ? 0 : 1 });
+					}}
 				>
 					<span className="swap">
 						<span aria-hidden={!live} className={live ? undefined : 'off'}>
@@ -292,21 +323,17 @@ export function RequestsPage(_props: PageProps) {
 					onChange={(rcols) => setView({ rcols })}
 					presets={REQUEST_PRESETS}
 					narrow={narrow}
+					narrowShown={4}
+					narrowNote="At this width the list shows the host and path, Status and When; widen the window to choose."
 				/>
 			</div>
-			{!live && (
-				<div className="pt-notice" role="status">
-					<Icon name="pause" size={14} />
-					<span>Paused at {clock(frozenAt)}. New requests wait until you resume.</span>
-				</div>
-			)}
 			{live && read.failure && data && (
 				<div className="pt-notice warn" role="alert">
 					<Icon name="warn" size={14} />
 					<span className="grow">
 						<b>Requests stopped refreshing.</b>{' '}
 						<span className="muted">
-							GET /api/requests: {read.failure}.{read.lastOkAt ? ` Showing requests from ${clock(read.lastOkAt)}.` : ''}
+							{plainFailure(read.failure)}.{read.lastOkAt ? ` Showing requests from ${clock(read.lastOkAt)}.` : ''}
 						</span>
 					</span>
 					<Button icon="refresh" onClick={read.retry}>
@@ -318,8 +345,12 @@ export function RequestsPage(_props: PageProps) {
 				<div className="pt-list">
 					{body ? (
 						<div className="pt-scroll">{body}</div>
+					) : !data ? (
+						<RequestSkeleton cols={cols} stacked={narrow} />
 					) : (
 						<RequestList
+							key={narrow ? 'stacked' : 'wide'}
+							stacked={narrow}
 							list={list}
 							listIds={listIds}
 							cols={cols}
@@ -335,19 +366,23 @@ export function RequestsPage(_props: PageProps) {
 				</div>
 				<Splitter value={view.dw} onChange={(dw) => setView({ dw })} />
 				<aside
-					className="pt-detail"
-					style={{ '--pt-dw': `${view.dw}px` } as CSSProperties}
+					className={`pt-detail${!shown && !selectedId ? ' is-empty' : ''}`}
+					style={view.dw ? ({ '--pt-dw': `${view.dw}px` } as CSSProperties) : undefined}
 					aria-label="Request details"
 				>
 					{shown ? (
-						<RequestDetail request={shown} now={now} dropped={dropped} onBack={clearSelection} />
+						<RequestDetail
+							request={shown}
+							now={now}
+							dropped={dropped}
+							routed={routed.has(shown.hostname)}
+							onClose={closeDetails}
+						/>
 					) : (
-						<DetailEmpty hasSelection={!!selectedId && !!data} onClear={clearSelection} />
+						<DetailEmpty hasSelection={!!selectedId && !!data} onClear={closeDetails} />
 					)}
 				</aside>
 			</div>
 		</>
 	);
 }
-
-const SKELETON_WIDTHS = ['150px', '190px', '130px', '170px', '150px', '200px', '140px', '180px'];

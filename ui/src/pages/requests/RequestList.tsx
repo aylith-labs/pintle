@@ -11,11 +11,12 @@ import {
 	useRef,
 } from 'react';
 import { Icon } from '../../components/ui/Icon';
+import { Skeleton } from '../../components/ui/Skeleton';
 import { ago } from '../../format';
 import { type RequestColumn, RQCOLS } from '../../model';
 import type { ProxyRequest } from '../../types';
 import { useAbsTip } from './AbsTip';
-import { anchoredScroll, gridMinWidth, gridTemplate, ROW_H } from './logic';
+import { anchoredScroll, gridMaxWidth, gridMinWidth, gridTemplate, ROW_H, STACK_ROW_H } from './logic';
 import { RequestRow } from './RequestRow';
 
 const OVERSCAN = 12;
@@ -34,28 +35,57 @@ type Props = {
 	selectedId: string;
 	onSelect: (id: string) => void;
 	now: number;
+	/** Phone width: host over path in one cell, taller rows. */
+	stacked: boolean;
 };
+
+/** The sticky header's height: rows scroll under it, so every scroll-to-row keeps clear of it. */
+const HEAD_H = ROW_H;
 
 /**
  * The windowed list. It owns the virtualizer, so a scroll re-renders this component alone, never the
  * toolbar or the detail pane; rows are memoised and only the ones entering the window mount.
  */
-export function RequestList({ list, listIds, cols, listKey, sort, dir, onSort, selectedId, onSelect, now }: Props) {
+export function RequestList({
+	list,
+	listIds,
+	cols,
+	listKey,
+	sort,
+	dir,
+	onSort,
+	selectedId,
+	onSelect,
+	now,
+	stacked,
+}: Props) {
 	const scrollRef = useRef<HTMLDivElement>(null);
 	const bodyRef = useRef<HTMLDivElement>(null);
-	const { onPointerOver, onPointerOut, tip } = useAbsTip();
+	const { onPointerOver, onPointerOut, onFocus, onBlur, tip } = useAbsTip();
+	const rowH = stacked ? STACK_ROW_H : ROW_H;
+	// The row with keyboard focus stays mounted when it leaves the window (new requests landing above
+	// push it down before the scroll anchor catches up), so focus is never dropped to the page.
+	const focusedId = useRef('');
+	const focusedAt = useRef(0);
 	const virtualizer = useVirtualizer({
 		count: list.length,
 		getScrollElement: () => scrollRef.current,
-		estimateSize: () => ROW_H,
+		estimateSize: () => rowH,
 		overscan: OVERSCAN,
-		scrollMargin: ROW_H,
+		scrollMargin: HEAD_H,
+		// A row scrolled into view lands below the sticky header, never under it.
+		scrollPaddingStart: HEAD_H,
 		useFlushSync: false,
 		rangeExtractor: (range) => {
 			const first = Math.max(0, Math.floor((range.startIndex - OVERSCAN) / CHUNK) * CHUNK);
 			const last = Math.min(range.count - 1, Math.ceil((range.endIndex + OVERSCAN) / CHUNK) * CHUNK);
 			const indexes: number[] = [];
 			for (let at = first; at <= last; at++) indexes.push(at);
+			const focused = focusedId.current ? listIds.indexOf(focusedId.current) : -1;
+			if (focused >= 0 && (focused < first || focused > last)) {
+				indexes.push(focused);
+				indexes.sort((a, b) => a - b);
+			}
 			return indexes;
 		},
 	});
@@ -72,9 +102,9 @@ export function RequestList({ list, listIds, cols, listKey, sort, dir, onSort, s
 			scroller.scrollTop = 0;
 			return;
 		}
-		const next = anchoredScroll(before.ids, listIds, scroller.scrollTop);
+		const next = anchoredScroll(before.ids, listIds, scroller.scrollTop, rowH);
 		if (next !== null) scroller.scrollTop = next;
-	}, [listIds, listKey]);
+	}, [listIds, listKey, rowH]);
 
 	// A link that carries a request lands on its row.
 	const arrived = useRef('');
@@ -83,7 +113,17 @@ export function RequestList({ list, listIds, cols, listKey, sort, dir, onSort, s
 		const at = listIds.indexOf(selectedId);
 		if (at < 0) return;
 		arrived.current = selectedId;
-		virtualizer.scrollToIndex(at, { align: 'auto' });
+		// After the frame: a virtualizer that (re)attaches to its scroller in the same commit resets it to the top.
+		let done = false;
+		const frame = requestAnimationFrame(() => {
+			done = true;
+			virtualizer.scrollToIndex(at, { align: 'auto' });
+		});
+		return () => {
+			if (done) return;
+			cancelAnimationFrame(frame);
+			arrived.current = '';
+		};
 	}, [selectedId, listIds, virtualizer]);
 
 	// Keyboard focus follows a move to a row that may not be mounted yet.
@@ -105,6 +145,13 @@ export function RequestList({ list, listIds, cols, listKey, sort, dir, onSort, s
 		}
 	};
 
+	// The focused request left the kept list (the oldest go first): focus moves to the row now in its place.
+	useLayoutEffect(() => {
+		const id = focusedId.current;
+		if (!id || listIds.includes(id) || document.activeElement !== document.body || !listIds.length) return;
+		focusIndex(Math.min(focusedAt.current, listIds.length - 1));
+	});
+
 	const onBodyClick = (event: MouseEvent<HTMLElement>) => {
 		const row = (event.target as Element).closest<HTMLElement>('[data-req]');
 		if (row?.dataset.req) onSelect(row.dataset.req);
@@ -118,7 +165,7 @@ export function RequestList({ list, listIds, cols, listKey, sort, dir, onSort, s
 			return;
 		}
 		const at = Number(row.dataset.index);
-		const page = Math.max(1, Math.floor((scrollRef.current?.clientHeight ?? 340) / ROW_H) - 2);
+		const page = Math.max(1, Math.floor(((scrollRef.current?.clientHeight ?? 340) - HEAD_H) / rowH) - 1);
 		const target =
 			event.key === 'ArrowDown'
 				? at + 1
@@ -139,7 +186,12 @@ export function RequestList({ list, listIds, cols, listKey, sort, dir, onSort, s
 	};
 
 	const gridStyle = useMemo(
-		() => ({ '--rq-cols': gridTemplate(cols), '--rq-min': `${gridMinWidth(cols)}px` }) as CSSProperties,
+		() =>
+			({
+				'--rq-cols': gridTemplate(cols),
+				'--rq-min': `${gridMinWidth(cols)}px`,
+				'--rq-max': `${gridMaxWidth(cols)}px`,
+			}) as CSSProperties,
 		[cols],
 	);
 	const tabId = items.some((item) => listIds[item.index] === selectedId) ? selectedId : listIds[items[0]?.index ?? 0];
@@ -165,7 +217,7 @@ export function RequestList({ list, listIds, cols, listKey, sort, dir, onSort, s
 								aria-sort={active ? (dir === 'asc' ? 'ascending' : 'descending') : undefined}
 							>
 								<button type="button" className="th" onClick={() => onSort(key)}>
-									{RQCOLS[key].label}
+									{stacked && key === 'host' ? 'Host and path' : RQCOLS[key].label}
 									<span className="si">
 										<Icon name={active ? (dir === 'asc' ? 'sortUp' : 'sortDown') : 'sortNone'} size={12} />
 									</span>
@@ -183,6 +235,22 @@ export function RequestList({ list, listIds, cols, listKey, sort, dir, onSort, s
 					onKeyDown={onBodyKeyDown}
 					onPointerOver={onPointerOver}
 					onPointerOut={onPointerOut}
+					onFocus={(event) => {
+						const row = event.target as HTMLElement;
+						focusedId.current = row.dataset.req ?? '';
+						focusedAt.current = Number(row.dataset.index ?? 0);
+						onFocus(event);
+					}}
+					onBlur={(event) => {
+						const row = event.target as HTMLElement;
+						const next = event.relatedTarget as HTMLElement | null;
+						// A row removed by a refresh blurs while still attached: check once the commit is done.
+						if (!next?.closest('.rq-body'))
+							queueMicrotask(() => {
+								if (row.isConnected && focusedId.current === row.dataset.req) focusedId.current = '';
+							});
+						onBlur();
+					}}
 				>
 					{items.map((item) => {
 						const request = list[item.index];
@@ -193,17 +261,68 @@ export function RequestList({ list, listIds, cols, listKey, sort, dir, onSort, s
 								request={request}
 								id={id}
 								index={item.index}
-								y={item.start - ROW_H}
+								y={item.start - HEAD_H}
 								cols={cols}
 								selected={id === selectedId}
 								tabStop={id === tabId}
 								when={ago(request.timestamp, now)}
+								stacked={stacked}
 							/>
 						);
 					})}
 				</div>
 			</div>
 			{tip}
+		</div>
+	);
+}
+
+const SKELETON_ROWS = [0, 1, 2, 3, 4, 5, 6, 7];
+const SKELETON_WIDTH: Record<RequestColumn, string[]> = {
+	host: ['70%', '55%', '80%', '62%'],
+	path: ['45%', '68%', '38%', '58%'],
+	status: ['28px'],
+	ms: ['36px', '28px', '44px'],
+	when: ['52px', '60px'],
+	method: ['34px'],
+	size: ['44px', '36px'],
+	target: ['60%', '48%'],
+};
+
+/** The first load: the same header and row grid the list will have, with bars where the text goes. */
+export function RequestSkeleton({ cols, stacked }: { cols: RequestColumn[]; stacked: boolean }) {
+	const gridStyle = {
+		'--rq-cols': gridTemplate(cols),
+		'--rq-min': `${gridMinWidth(cols)}px`,
+		'--rq-max': `${gridMaxWidth(cols)}px`,
+	} as CSSProperties;
+	return (
+		<div className="pt-scroll">
+			<div className="rq-grid rq-skel" aria-busy="true" style={gridStyle}>
+				<span className="sr" role="status">
+					Loading requests
+				</span>
+				<div className="rq-head" aria-hidden="true">
+					{cols.map((key) => (
+						<div key={key} className={RQCOLS[key].right ? 'r' : undefined}>
+							<span className="th">{stacked && key === 'host' ? 'Host and path' : RQCOLS[key].label}</span>
+						</div>
+					))}
+				</div>
+				{SKELETON_ROWS.map((row) => (
+					<div key={row} className={`rq-row${stacked ? ' rq-stack' : ''}`} aria-hidden="true">
+						{cols.map((key) => {
+							const widths = SKELETON_WIDTH[key];
+							return (
+								<div key={key} className={RQCOLS[key].right ? 'r' : undefined}>
+									<Skeleton width={widths[row % widths.length]} height="14px" />
+									{stacked && key === 'host' && <Skeleton width="40%" height="12px" />}
+								</div>
+							);
+						})}
+					</div>
+				))}
+			</div>
 		</div>
 	);
 }

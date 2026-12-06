@@ -5,19 +5,9 @@ import { ColumnsPicker } from '../../components/ui/ColumnsPicker';
 import { FilterPills } from '../../components/ui/FilterPills';
 import { Icon } from '../../components/ui/Icon';
 import { Popover } from '../../components/ui/Popover';
-import {
-	GROUPINGS,
-	type Grouping,
-	type Model,
-	RCOLS,
-	ROUTE_PRESETS,
-	SRC,
-	STC,
-	sourceFacet,
-	splitList,
-} from '../../model';
+import { GROUPINGS, type Grouping, type Model, RCOLS, ROUTE_PRESETS, STC, sourceFacet, splitList } from '../../model';
 import { useToggleIn, type View, type ViewPatch } from '../../state';
-import { type FilterField, filterPills } from './helpers';
+import { FILTER_LABELS, type FilterField, filterPills } from './helpers';
 
 type Props = {
 	model: Model;
@@ -29,32 +19,31 @@ type Props = {
 	unknownShown: boolean;
 	narrow: boolean;
 	anyOpen: boolean;
+	/** Group headings in the list now; none (ungrouped, or nothing matches) hides Collapse all. */
+	groupCount: number;
 	onToggleAll: () => void;
 	searchRef: RefObject<HTMLInputElement | null>;
 };
 
-const SOURCE_OPTIONS: [string, string][] = [
-	['docker', SRC.docker],
-	['traefik', SRC.traefik],
-	['caddy', SRC.caddy],
-	['static', SRC.static],
-	['passthrough', 'Passthrough'],
-	['expect', 'Declared only (expect:)'],
-];
-const KIND_OPTIONS: [string, string][] = [
-	['http', 'HTTP'],
-	['tcp', 'TCP'],
-	['pass', 'Passthrough'],
-];
-const STATUS_OPTIONS: [string, string][] = [
-	['err', 'Failing or not routed'],
-	['warn', 'Some errors or a replica down'],
-	['ok', 'Answering'],
-	['idle', 'Idle (no requests since start)'],
-];
+const SOURCE_KEYS = ['docker', 'traefik', 'caddy', 'static', 'passthrough', 'expect'];
+const KIND_KEYS = ['http', 'tcp', 'pass'];
+const STATUS_KEYS = ['err', 'warn', 'ok', 'idle'];
+/** A faint aside after an option's label; the pill carries the label alone. */
+const HINTS: Record<string, string> = { expect: '(expect: in routes.yaml)', idle: '(no requests since start)' };
 const NO_FILTERS: ViewPatch = { src: '', kind: '', stf: '' };
 
-export function Toolbar({ model, view, setView, shown, unknownShown, narrow, anyOpen, onToggleAll, searchRef }: Props) {
+export function Toolbar({
+	model,
+	view,
+	setView,
+	shown,
+	unknownShown,
+	narrow,
+	anyOpen,
+	groupCount,
+	onToggleAll,
+	searchRef,
+}: Props) {
 	const pills = filterPills(view);
 	const total = model.hosts.length;
 	const grouping = GROUPINGS[view.grp as Grouping] ?? GROUPINGS.none;
@@ -69,12 +58,13 @@ export function Toolbar({ model, view, setView, shown, unknownShown, narrow, any
 					value={view.q}
 					onChange={(event) => setView({ q: event.target.value })}
 					onKeyDown={(event) => {
-						if (event.key === 'Escape' && view.q) {
-							event.preventDefault();
-							setView({ q: '' });
-						}
+						if (event.key !== 'Escape') return;
+						// The first Escape clears the search, the next one leaves the box.
+						event.preventDefault();
+						if (view.q) setView({ q: '' });
+						else event.currentTarget.blur();
 					}}
-					placeholder="Find a host, target or container"
+					placeholder="Find a host or target"
 					aria-label="Find a host, target or container"
 				/>
 				<span className="kbd" aria-hidden="true">
@@ -126,7 +116,10 @@ export function Toolbar({ model, view, setView, shown, unknownShown, narrow, any
 				label="Group hosts by"
 				trigger={(props) => (
 					<Button icon="group" iconSize={14} data-pop="group" {...props}>
-						<span className="lbl">Group:</span> {grouping}
+						<span>
+							<span className="lbl">Group: </span>
+							{grouping}
+						</span>
 					</Button>
 				)}
 			>
@@ -152,23 +145,10 @@ export function Toolbar({ model, view, setView, shown, unknownShown, narrow, any
 								{value === 'none' ? 'No grouping' : label}
 							</button>
 						))}
-						<button
-							type="button"
-							className="opt"
-							role="menuitemradio"
-							aria-checked={false}
-							aria-disabled="true"
-							tabIndex={-1}
-						>
-							<span style={{ width: 14, display: 'inline-block' }} /> Compose project
-						</button>
-						<div className="why">
-							Each route would need its compose project. <span className="nb">needs backend</span>
-						</div>
 					</div>
 				)}
 			</Popover>
-			<CollapseAllButton anyOpen={anyOpen} onToggle={onToggleAll} hidden={view.grp === 'none'} />
+			<CollapseAllButton anyOpen={anyOpen} onToggle={onToggleAll} hidden={view.grp === 'none' || groupCount === 0} />
 			<ColumnsPicker
 				columns={RCOLS}
 				value={view.cols}
@@ -205,13 +185,17 @@ function FiltersPopover({
 		}
 		return { src, kind, stf };
 	}, [model.hosts]);
-	const group = (field: FilterField, options: [string, string][], keep: (value: string) => boolean) => {
+	const group = (field: FilterField, keys: string[], keep: (value: string) => boolean) => {
 		const active = splitList(view[field]);
-		return options
-			.filter(([value]) => keep(value) || active.includes(value))
-			.map(([value, label]) => (
+		return keys
+			.filter((value) => keep(value) || active.includes(value))
+			.map((value) => (
 				<label className="opt" key={value}>
-					<input type="checkbox" checked={active.includes(value)} onChange={() => toggle(field, value)} /> {label}
+					<input type="checkbox" checked={active.includes(value)} onChange={() => toggle(field, value)} />{' '}
+					<span>
+						{FILTER_LABELS[field][value]}
+						{HINTS[value] && <span className="faint"> {HINTS[value]}</span>}
+					</span>
 					<span className="cnt">{counts[field][value] ?? 0}</span>
 				</label>
 			));
@@ -227,13 +211,13 @@ function FiltersPopover({
 			)}
 		>
 			<h4>Source</h4>
-			{group('src', SOURCE_OPTIONS, (value) => !!counts.src[value] || value === 'caddy')}
+			{group('src', SOURCE_KEYS, (value) => !!counts.src[value] || value === 'caddy')}
 			<h4>Kind</h4>
-			{group('kind', KIND_OPTIONS, (value) => !!counts.kind[value])}
+			{group('kind', KIND_KEYS, (value) => !!counts.kind[value])}
 			<h4>Status</h4>
-			{group('stf', STATUS_OPTIONS, () => true)}
+			{group('stf', STATUS_KEYS, () => true)}
 			<div className="foot">
-				<Button variant="ghost" onClick={() => setView(NO_FILTERS)}>
+				<Button variant="ghost" disabled={!activeCount} onClick={() => setView(NO_FILTERS)}>
 					Clear filters
 				</Button>
 			</div>

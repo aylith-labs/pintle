@@ -46,7 +46,7 @@ test('curl quotes anything the shell would read and avoids -X HEAD', () => {
 test('columns: unknown and repeated keys drop, Host is first even when missing', () => {
 	expect(visibleColumns('path,status,nope,path', RQCOLS)).toEqual(['host', 'path', 'status']);
 	expect(visibleColumns('', RQCOLS)).toEqual(['host']);
-	expect(gridMinWidth(['host', 'status'])).toBe(226);
+	expect(gridMinWidth(['host', 'status'])).toBe(204);
 });
 
 test('pills name every active filter once, with a key that removes it', () => {

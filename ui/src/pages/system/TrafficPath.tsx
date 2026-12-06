@@ -1,12 +1,23 @@
-import { Fragment, type ReactNode } from 'react';
+import { Fragment, type ReactNode, useState } from 'react';
 import { HoverCard, type HoverRow } from '../../components/ui/HoverCard';
-import { type Model, modeName, passTarget, SRC } from '../../model';
+import { hostPath, type Model, modeName, passTarget, SRC } from '../../model';
 import type { ProxySelf, ProxyTopology } from '../../types';
 import './system.css';
 
 type Card = { title: string; lede?: ReactNode; rows?: HoverRow[]; extra?: ReactNode };
 
-type NodeSpec = { kind: 'node'; x: number; y: number; w: number; title: string; sub: string; off: boolean; card: Card };
+type NodeSpec = {
+	kind: 'node';
+	x: number;
+	y: number;
+	w: number;
+	title: string;
+	sub: string;
+	off: boolean;
+	/** Traffic goes around this block (the SNI router while it is off); the phone list folds it into the bypass step. */
+	bypassed?: boolean;
+	card: Card;
+};
 type EdgeSpec = {
 	kind: 'edge';
 	x1: number;
@@ -15,6 +26,10 @@ type EdgeSpec = {
 	y2: number;
 	label: string;
 	off: boolean;
+	/** A custom path (a bypass curve); the default is a straight run from (x1, y1) to (x2, y2). */
+	d?: string;
+	/** Where the label sits, when not above the middle of the edge. */
+	labelAt?: [number, number];
 	card?: Card;
 };
 type Lane = { name: string; items: (NodeSpec | EdgeSpec)[] };
@@ -28,6 +43,8 @@ const NODE_H = 44;
 const TCP_PUBLISHED: Record<number, number> = { 5432: 15432, 6379: 16379, 3306: 13306 };
 
 const code = (text: string) => <code>{text}</code>;
+/** Code that never breaks mid-name (a file name in a narrow card). */
+const nw = (text: string) => <code className="nw">{text}</code>;
 const faint = (text: string) => <span className="faint">{text}</span>;
 const list = (nodes: ReactNode[], separator: ReactNode = ', ') =>
 	nodes.map((node, index) => (
@@ -38,6 +55,11 @@ const list = (nodes: ReactNode[], separator: ReactNode = ', ') =>
 		</Fragment>
 	));
 
+/** The loaded certificates, each a wildcard for its domain: the System card and every diagram card use this. */
+export function certNames(self: ProxySelf): ReactNode {
+	return list((self.certDomains ?? []).map((domain) => nw(`*.${domain}`)));
+}
+
 type Props = { self: ProxySelf | null; topology: ProxyTopology; model: Model };
 
 /** What the drawing says, computed once from live data; the SVG and the phone list both render it. */
@@ -45,11 +67,20 @@ function buildLanes({ self, topology: t, model }: Props): { lanes: Lane[]; mode:
 	const sni = t.sniRouter;
 	const staticOnly = !!self?.staticOnly;
 	const docker = self ? self.inDocker && !staticOnly : t.mode === 'docker';
-	const domain = self?.baseDomain ?? 'lvh.me';
-	const routesFile = self?.routesFile ?? 'routes.yaml';
+	const domainText = self ? self.baseDomain : '<base domain>';
 	const loopback = self?.loopbackAddress ?? '127.0.0.1';
 	const mode = modeName(self, t);
-	const mapNote = staticOnly ? `bound on ${loopback}` : docker ? 'Docker port map' : 'iptables redirect';
+	// The routes file as the reader edits it: the host path when known, else the container path, said as such.
+	const routesHost = self ? self.routesFileHost || hostPath(self, self.routesFile) : '';
+	const routesFile: ReactNode = !self ? (
+		'the routes file'
+	) : routesHost ? (
+		code(routesHost)
+	) : self.inDocker ? (
+		<>{code(self.routesFile)} inside the container</>
+	) : (
+		code(self.routesFile)
+	);
 	const ext443 = staticOnly ? t.httpsServer.port : 443;
 	const ext80 = t.httpRedirect.redirectPort;
 	// Compose publishes only these TCP ports; any other listener is unreachable from the host in Docker mode.
@@ -61,42 +92,149 @@ function buildLanes({ self, topology: t, model }: Props): { lanes: Lane[]; mode:
 	const bySource: Record<string, number> = {};
 	for (const host of httpHosts) for (const source of host.sources) bySource[source] = (bySource[source] ?? 0) + 1;
 	const attention = httpHosts.filter((host) => host.problem);
-	const certDomains = self?.certDomains ?? [];
-	const certs = certDomains.length
-		? list(certDomains.map((entry) => code(entry.includes('.') && entry === domain ? `*.${entry}` : entry)))
-		: faint('none loaded');
+	const certs: ReactNode = !self
+		? faint('not known yet')
+		: self.certDomains?.length
+			? certNames(self)
+			: faint('none loaded');
 	const passthrough = t.traefik.domains ?? [];
 	// Port 443 lands on the SNI router when it runs, otherwise on the HTTPS server.
 	const entryPort = sni ? sni.port : t.httpsServer.port;
 	// The router is decided at startup; a passthrough list edited since then waits for a restart.
 	const restartPending = !staticOnly && !!sni !== passthrough.length > 0;
-	const how443: ReactNode = staticOnly ? (
-		<>pintle binds {code(`${loopback}:${t.httpsServer.port}`)} itself; nothing is redirected</>
-	) : docker ? (
-		<>
-			Docker publishes host port {code('443')} to the container's {code(`:${entryPort}`)} ({code('docker-compose.yaml')}{' '}
-			{code('ports')})
-		</>
-	) : (
-		<>
-			an iptables / pfctl rule redirects {code('443')} to {code(`:${entryPort}`)} ({code('scripts/start.sh')})
-		</>
-	);
+	/** How a standard port reaches pintle's own port, in the words of this mode. */
+	const reaches = (port: string, inner: number): ReactNode =>
+		staticOnly ? (
+			<>pintle binds {code(`${loopback}:${inner}`)} itself; nothing is redirected</>
+		) : docker ? (
+			<>
+				Docker publishes host port {code(port)} to the container's {code(`:${inner}`)} ({nw('docker-compose.yaml')})
+			</>
+		) : (
+			<>
+				an iptables or pfctl rule sends {code(port)} to {code(`:${inner}`)} ({nw('scripts/start.sh')})
+			</>
+		);
 	const passYaml = <pre className="tipcode">{'passthrough:\n  - domain: example.test\n    target: traefik'}</pre>;
-	const short = (host: string) => host.split('.')[0];
-	const tcpRows: HoverRow[] = tcp.map((host) => [
-		`${short(host.host)}:${host.listenPort}`,
-		<>
-			host port {code(published(host.listenPort ?? 0))} → {code(host.paths[0]?.target ?? '')}
-			{host.paths[0]?.container && (
-				<>
-					{' '}
-					{faint('in')} {code(host.paths[0].container)}
-				</>
-			)}
-		</>,
-	]);
 
+	const sniCard: Card = sni
+		? {
+				title: 'SNI router',
+				lede: (
+					<>
+						Reads the hostname a client puts in the first, unencrypted TLS message (the <b>SNI</b>, Server Name
+						Indication) and picks who handles the connection <b>without decrypting it</b>.
+					</>
+				),
+				rows: [
+					['State', 'On'],
+					['Listens', code(`:${sni.port}`)],
+					[
+						'Passthrough',
+						passthrough.length ? (
+							<>
+								{list(
+									passthrough.map((entry) => (
+										<span key={entry}>
+											{code(entry)} → {passTarget(t, entry)}
+										</span>
+									)),
+								)}
+								, still encrypted. A name with its own route here is served by pintle.
+							</>
+						) : (
+							faint('none: the list is now empty, so the router stops after a restart')
+						),
+					],
+					['Everything else', <>the HTTPS server on {code(`127.0.0.1:${t.httpsServer.port}`)}</>],
+					[
+						'Set by',
+						<>
+							the {code('passthrough:')} list in {routesFile}
+						</>,
+					],
+				],
+			}
+		: {
+				title: 'SNI router',
+				lede: (
+					<>
+						<b>SNI</b> (Server Name Indication) is the hostname a client sends in the first, unencrypted TLS message.
+						The SNI router reads it to hand a connection to <b>another proxy</b>, still encrypted, before pintle's own
+						TLS ever sees it.
+					</>
+				),
+				rows: [
+					['State', 'Off'],
+					[
+						'Why it is off',
+						<>
+							{restartPending ? (
+								<>{code('passthrough:')} was empty when pintle started; the entries added since wait for a restart</>
+							) : (
+								<>
+									{code('passthrough:')} in {routesFile} is empty
+								</>
+							)}
+							{staticOnly ? ', and static-only pintle never starts it' : ''}
+						</>,
+					],
+					[
+						'What that means',
+						<>
+							Nothing sits in front of the HTTPS server: port {code(String(ext443))} goes straight to it, and pintle
+							answers every name with its own certificate
+						</>,
+					],
+					[
+						'When you need it',
+						<>
+							a domain whose TLS another proxy must answer itself (for example Traefik with its own certificates) while
+							pintle keeps {code(`*.${domainText}`)}
+						</>,
+					],
+					!staticOnly && [
+						'Passthrough',
+						<>
+							a domain in the list puts the router on {code(`:${t.httpsServer.port}`)} and moves the HTTPS server to{' '}
+							{code('127.0.0.1:9444')}. Restart pintle to apply it.
+						</>,
+					],
+				],
+				extra: staticOnly ? undefined : (
+					<>
+						<div className="tipnote">Add to {routesFile}:</div>
+						{passYaml}
+					</>
+				),
+			};
+
+	// With the router off, traffic runs under its dashed block straight to the HTTPS server.
+	const bypass: EdgeSpec[] = sni
+		? []
+		: [
+				{
+					kind: 'edge',
+					x1: 130,
+					y1: 44,
+					x2: 400,
+					y2: 44,
+					d: 'M130 44 C165 70 365 70 400 46',
+					label: 'direct',
+					labelAt: [270, 77],
+					off: false,
+					card: {
+						title: 'direct',
+						lede: (
+							<>
+								With the SNI router off, port {code(String(ext443))} goes straight to the HTTPS server, which answers
+								every name with pintle's certificate.
+							</>
+						),
+						rows: [['Reaches pintle', reaches('443', t.httpsServer.port)]],
+					},
+				},
+			];
 	const httpsLane: Lane = {
 		name: 'HTTPS',
 		items: [
@@ -112,129 +250,32 @@ function buildLanes({ self, topology: t, model }: Props): { lanes: Lane[]; mode:
 					title: 'Browser HTTPS',
 					lede: (
 						<>
-							Your browser opening {code(`https://<name>.${domain}`)}. The name resolves to this machine, so the request
-							lands on port {code(String(ext443))}.
+							Your browser opening {code(`https://<name>.${domainText}`)}. The name resolves to this machine, so the
+							request lands on port {code(String(ext443))}.
 						</>
 					),
 					rows: [
 						['Port', code(String(ext443))],
-						['Reaches pintle', how443],
+						['Reaches pintle', reaches('443', entryPort)],
 						['Certificate', <>mkcert, trusted by this machine's browsers: {certs}</>],
 						['Serves', `${http} HTTP ${http === 1 ? 'host' : 'hosts'}`],
 					],
 				},
 			},
-			{ kind: 'edge', x1: 130, y1: 32, x2: 190, y2: 32, label: '', off: false },
-			sni
-				? {
-						kind: 'node',
-						x: 190,
-						y: 10,
-						w: 160,
-						title: 'SNI router',
-						sub: `:${sni.port}`,
-						off: false,
-						card: {
-							title: 'SNI router: on',
-							lede: (
-								<>
-									Reads the hostname a client puts in the first, unencrypted TLS message (the <b>SNI</b>, Server Name
-									Indication) and picks who handles the connection <b>without decrypting it</b>.
-								</>
-							),
-							rows: [
-								['Listens', code(`:${sni.port}`)],
-								[
-									'Passthrough',
-									passthrough.length ? (
-										<>
-											{list(
-												passthrough.map((entry) => (
-													<span key={entry}>
-														{code(entry)} → {passTarget(t, entry)}
-													</span>
-												)),
-											)}
-											, still encrypted. A name with its own route here is served by pintle.
-										</>
-									) : (
-										faint('none: the list is now empty, so the router stops after a restart')
-									),
-								],
-								['Everything else', <>the HTTPS server on {code(`127.0.0.1:${t.httpsServer.port}`)}</>],
-								[
-									'Turned on by',
-									<>
-										the {code('passthrough:')} list in {code(routesFile)}
-									</>,
-								],
-							],
-						},
-					}
-				: {
-						kind: 'node',
-						x: 190,
-						y: 10,
-						w: 160,
-						title: 'SNI router',
-						sub: 'off: no passthrough',
-						off: true,
-						card: {
-							title: 'SNI router: off',
-							lede: (
-								<>
-									<b>SNI</b> (Server Name Indication) is the hostname a client sends in the first, unencrypted TLS
-									message. The SNI router reads it to hand a connection to <b>another proxy</b>, still encrypted, before
-									pintle's own TLS ever sees it.
-								</>
-							),
-							rows: [
-								[
-									'Why it is off',
-									<>
-										{restartPending ? (
-											<>
-												{code('passthrough:')} was empty when pintle started; the entries added since wait for a restart
-											</>
-										) : (
-											<>
-												{code('passthrough:')} in {code(routesFile)} is empty
-											</>
-										)}
-										{staticOnly ? ', and static-only mode never starts it' : ''}
-									</>,
-								],
-								[
-									'What that means',
-									<>
-										Nothing sits in front of the HTTPS server: port {code(String(ext443))} goes straight to it, and
-										pintle answers every name with its own certificate
-									</>,
-								],
-								[
-									'When you need it',
-									<>
-										a domain whose TLS another proxy must answer itself (for example Traefik with its own certificates)
-										while pintle keeps {code(`*.${domain}`)}
-									</>,
-								],
-								[
-									'Turned on',
-									<>
-										it takes over {code(`:${t.httpsServer.port}`)} and moves the HTTPS server to{' '}
-										{code('127.0.0.1:9444')}; pintle restarts to apply it
-									</>,
-								],
-							],
-							extra: staticOnly ? undefined : (
-								<>
-									<div className="tipnote">Add to {code('routes.yaml')}:</div>
-									{passYaml}
-								</>
-							),
-						},
-					},
-			{ kind: 'edge', x1: 350, y1: 32, x2: 400, y2: 32, label: '', off: false },
+			{ kind: 'edge', x1: 130, y1: 32, x2: 190, y2: 32, label: '', off: !sni },
+			{
+				kind: 'node',
+				x: 190,
+				y: 10,
+				w: 160,
+				title: 'SNI router',
+				sub: sni ? `:${sni.port}` : 'off: no passthrough',
+				off: !sni,
+				bypassed: !sni,
+				card: sniCard,
+			},
+			{ kind: 'edge', x1: 350, y1: 32, x2: 400, y2: 32, label: '', off: !sni },
+			...bypass,
 			{
 				kind: 'node',
 				x: 400,
@@ -289,30 +330,6 @@ function buildLanes({ self, topology: t, model }: Props): { lanes: Lane[]; mode:
 		],
 	};
 
-	const mapCard: Card = {
-		title: mapNote[0].toUpperCase() + mapNote.slice(1),
-		lede: staticOnly ? (
-			'pintle listens on the loopback address itself.'
-		) : docker ? (
-			<>Docker publishes host ports to the pintle container, from {code('docker-compose.yaml')}.</>
-		) : (
-			"Firewall rules send the standard ports to pintle's unprivileged ones, so it runs without root."
-		),
-		rows: [
-			['80', <>→ {code(`:${t.httpRedirect.port}`)}</>],
-			['443', <>→ {code(`:${entryPort}`)}</>],
-			...(docker
-				? tcp.map(
-						(host): HoverRow => [
-							`${published(host.listenPort ?? 0)}`,
-							<>
-								→ {code(`:${host.listenPort}`)} ({short(host.host)})
-							</>,
-						],
-					)
-				: []),
-		],
-	};
 	const httpLane: Lane = {
 		name: 'Plain HTTP',
 		items: [
@@ -329,11 +346,12 @@ function buildLanes({ self, topology: t, model }: Props): { lanes: Lane[]; mode:
 					lede: <>A plain {code('http://')} address, typed or from an old link.</>,
 					rows: [
 						['Port', code(String(ext80))],
+						['Reaches pintle', reaches(String(ext80), t.httpRedirect.port)],
 						['What happens', 'redirected to the same address on https'],
 					],
 				},
 			},
-			{ kind: 'edge', x1: 130, y1: 106, x2: 400, y2: 106, label: mapNote, off: false, card: mapCard },
+			{ kind: 'edge', x1: 130, y1: 106, x2: 400, y2: 106, label: '', off: false },
 			{
 				kind: 'node',
 				x: 400,
@@ -356,6 +374,7 @@ function buildLanes({ self, topology: t, model }: Props): { lanes: Lane[]; mode:
 					],
 				},
 			},
+			{ kind: 'edge', x1: 550, y1: 106, x2: 610, y2: 106, label: '', off: false },
 			{
 				kind: 'node',
 				x: 610,
@@ -374,7 +393,6 @@ function buildLanes({ self, topology: t, model }: Props): { lanes: Lane[]; mode:
 	};
 
 	const noTcp = tcp.length === 0;
-	const dbNames = tcp.map((host) => short(host.host)).join(', ');
 	const tcpPorts = [...new Set(tcp.map((host) => host.listenPort ?? 0))];
 	const tcpLane: Lane = {
 		name: 'Databases (TCP)',
@@ -384,11 +402,10 @@ function buildLanes({ self, topology: t, model }: Props): { lanes: Lane[]; mode:
 				x: 0,
 				y: 158,
 				w: 130,
-				title: 'Clients (TLS)',
+				title: 'Database clients',
 				sub: noTcp
 					? 'none'
-					: tcp
-							.map((host) => published(host.listenPort ?? 0))
+					: [...new Set(tcp.map((host) => published(host.listenPort ?? 0)))]
 							.map((port) => (/^\d/.test(port) ? `:${port}` : port))
 							.join(' '),
 				off: noTcp,
@@ -402,7 +419,15 @@ function buildLanes({ self, topology: t, model }: Props): { lanes: Lane[]; mode:
 							server name. A client that connects without TLS, or sends no hostname, is disconnected.
 						</>
 					),
-					rows: tcpRows,
+					rows: tcp.map(
+						(host): HoverRow => [
+							`${host.host} :${host.listenPort}`,
+							<>
+								connect to port {code(published(host.listenPort ?? 0))}
+								{docker && <> {faint(`(the container's :${host.listenPort})`)}</>}
+							</>,
+						],
+					),
 				},
 			},
 			{
@@ -436,7 +461,7 @@ function buildLanes({ self, topology: t, model }: Props): { lanes: Lane[]; mode:
 				card: {
 					title: 'TCP listeners',
 					lede: staticOnly ? (
-						'Off: static-only mode serves HTTP routes only.'
+						'Off: static-only pintle serves HTTP routes only.'
 					) : (
 						<>
 							One listener per port. It reads the hostname from the TLS hello, finds the route for that name on that
@@ -453,12 +478,6 @@ function buildLanes({ self, topology: t, model }: Props): { lanes: Lane[]; mode:
 									],
 								),
 								['Defined by', [...new Set(tcp.map((host) => SRC[host.source] ?? host.source))].join(', ')],
-								[
-									'Traffic',
-									<>
-										no per-connection figures <span className="nb">needs backend</span>
-									</>,
-								],
 							],
 				},
 			},
@@ -469,18 +488,27 @@ function buildLanes({ self, topology: t, model }: Props): { lanes: Lane[]; mode:
 				y: 158,
 				w: 150,
 				title: 'Databases',
-				sub: noTcp
-					? '—'
-					: dbNames.length > 16
-						? `${tcp.length} ${tcp.length === 1 ? 'database' : 'databases'}`
-						: dbNames,
+				sub: noTcp ? '—' : `${tcp.length} ${tcp.length === 1 ? 'database' : 'databases'}`,
 				off: noTcp,
 				card: {
 					title: 'Databases',
 					lede: noTcp
-						? undefined
+						? 'No TCP routes, so no database is reached through pintle.'
 						: 'The containers behind each TCP route. They see a plain connection from pintle, so they need no TLS of their own.',
-					rows: tcpRows,
+					rows: tcp.map(
+						(host): HoverRow => [
+							`${host.host} :${host.listenPort}`,
+							<>
+								{code(host.paths[0]?.target ?? '')}
+								{host.paths[0]?.container && (
+									<>
+										{' '}
+										{faint('in')} {code(host.paths[0].container)}
+									</>
+								)}
+							</>,
+						],
+					),
 				},
 			},
 		],
@@ -507,102 +535,140 @@ function Hit({ spec, label, box }: { spec: Card; label: string; box: [number, nu
 	);
 }
 
+const edgePath = (edge: EdgeSpec) =>
+	edge.d ??
+	`M${edge.x1} ${edge.y1} C${(edge.x1 + edge.x2) / 2} ${edge.y1} ${(edge.x1 + edge.x2) / 2} ${edge.y2} ${edge.x2} ${edge.y2}`;
+const labelAt = (edge: EdgeSpec): [number, number] =>
+	edge.labelAt ?? [(edge.x1 + edge.x2) / 2, Math.min(edge.y1, edge.y2) - 6];
+
+/** A step's details shown under it in the phone list: the same card content, in the flow rather than floating. */
+function StepCard({ card, id }: { card: Card; id: string }) {
+	const rows = card.rows?.filter((row): row is [string, ReactNode] => !!row) ?? [];
+	return (
+		<div className="pn-card" id={id}>
+			{card.lede && <p className="tiplede">{card.lede}</p>}
+			{rows.length > 0 && (
+				<dl className="tipgrid">
+					{rows.map(([label, value]) => (
+						<Fragment key={label}>
+							<dt>{label}</dt>
+							<dd>{value}</dd>
+						</Fragment>
+					))}
+				</dl>
+			)}
+			{card.extra}
+		</div>
+	);
+}
+
 /** The traffic drawing: an SVG with a focusable button over every block and labelled edge, and a stacked list for phones. */
 export function TrafficPath(props: Props) {
 	const { lanes, mode } = buildLanes(props);
 	const drawn = lanes.flatMap((lane) => lane.items);
+	// One step open at a time in the phone list; a tap on another step opens that one.
+	const [openStep, setOpenStep] = useState<string | null>(null);
+	const toggle = (key: string) => setOpenStep((current) => (current === key ? null : key));
 	return (
 		<>
 			<div className="pn-wrap">
-				<svg viewBox={`${OX} ${OY} ${VW} ${VH}`} role="img" aria-label={`How traffic reaches pintle in ${mode} mode`}>
+				<svg viewBox={`${OX} ${OY} ${VW} ${VH}`} role="img" aria-label={`How traffic reaches pintle, ${mode}`}>
 					<defs>
 						<marker id="ah" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
 							<path d="M0 0L8 4L0 8z" fill="currentColor" style={{ color: 'var(--faint)' }} />
 						</marker>
 					</defs>
-					{drawn.map((item) =>
-						item.kind === 'node' ? (
-							<g key={`n${item.x},${item.y}`} className={`n${item.off ? ' off' : ''}`}>
-								<rect x={item.x} y={item.y} width={item.w} height={NODE_H} rx={6} />
-								<text x={item.x + 10} y={item.y + 19}>
-									{item.title}
-								</text>
-								<text className="s" x={item.x + 10} y={item.y + 35}>
-									{item.sub}
-								</text>
-							</g>
-						) : (
-							<g key={`e${item.x1},${item.y1}`}>
-								<path
-									className={`e${item.off ? ' off' : ''}`}
-									d={`M${item.x1} ${item.y1} C${(item.x1 + item.x2) / 2} ${item.y1} ${(item.x1 + item.x2) / 2} ${item.y2} ${item.x2} ${item.y2}`}
-									markerEnd="url(#ah)"
-								/>
+					{drawn.map((item) => {
+						if (item.kind === 'node')
+							return (
+								<g key={`n${item.x},${item.y}`} className={`n${item.off ? ' off' : ''}`}>
+									<rect x={item.x} y={item.y} width={item.w} height={NODE_H} rx={6} />
+									<text x={item.x + 10} y={item.y + 19}>
+										{item.title}
+									</text>
+									<text className="s" x={item.x + 10} y={item.y + 35}>
+										{item.sub}
+									</text>
+								</g>
+							);
+						const [lx, ly] = labelAt(item);
+						return (
+							<g key={`e${item.x1},${item.y1},${item.x2}`}>
+								<path className={`e${item.off ? ' off' : ''}`} d={edgePath(item)} markerEnd="url(#ah)" />
 								{item.label && (
-									<text
-										className={`el${item.card ? ' has' : ''}`}
-										x={(item.x1 + item.x2) / 2}
-										y={Math.min(item.y1, item.y2) - 6}
-										textAnchor="middle"
-									>
+									<text className={`el${item.card ? ' has' : ''}`} x={lx} y={ly} textAnchor="middle">
 										{item.label}
 									</text>
 								)}
 							</g>
-						),
-					)}
+						);
+					})}
 				</svg>
-				{drawn.map((item) =>
-					item.kind === 'node' ? (
+				{drawn.map((item) => {
+					if (item.kind === 'node')
+						return (
+							<Hit
+								key={`h${item.x},${item.y}`}
+								spec={item.card}
+								label={item.title}
+								box={[item.x, item.y, item.w, NODE_H]}
+							/>
+						);
+					if (!item.label || !item.card) return null;
+					const [lx, ly] = labelAt(item);
+					return (
 						<Hit
-							key={`h${item.x},${item.y}`}
-							spec={item.card}
-							label={item.title}
-							box={[item.x, item.y, item.w, NODE_H]}
-						/>
-					) : item.label && item.card ? (
-						<Hit
-							key={`h${item.x1},${item.y1}`}
+							key={`h${item.x1},${item.y1},${item.x2}`}
 							spec={item.card}
 							label={item.label}
-							box={[(item.x1 + item.x2) / 2 - 70, Math.min(item.y1, item.y2) - 22, 140, 20]}
+							box={[lx - 70, ly - 16, 140, 20]}
 						/>
-					) : null,
-				)}
+					);
+				})}
 			</div>
 			<div className="pn-list">
 				{lanes.map((lane) => {
 					const steps: ReactNode[] = [];
+					const bypassed = lane.items.find((item): item is NodeSpec => item.kind === 'node' && !!item.bypassed);
 					for (const item of lane.items) {
 						if (item.kind === 'node') {
+							if (item.bypassed) continue;
+							const key = `s${lane.name}${item.x}`;
+							const open = openStep === key;
 							steps.push(
-								<li key={`s${item.x},${item.y}`}>
-									<HoverCard
-										{...item.card}
-										trigger={
-											<button
-												type="button"
-												className={`pn-step${item.off ? ' off' : ''}`}
-												aria-label={`${item.title}: details`}
-											>
-												<span className="t">{item.title}</span>
-												<span className="s">{item.sub}</span>
-											</button>
-										}
-									/>
+								<li key={key}>
+									<button
+										type="button"
+										className={`pn-step${item.off ? ' off' : ''}`}
+										aria-expanded={open}
+										aria-controls={open ? `${key}-card` : undefined}
+										onClick={() => toggle(key)}
+									>
+										<span className="t">{item.title}</span>
+										<span className="s">{item.sub}</span>
+									</button>
+									{open && <StepCard card={item.card} id={`${key}-card`} />}
 								</li>,
 							);
 						} else if (item.label && item.card) {
+							const key = `v${lane.name}${item.x1}`;
+							const open = openStep === key;
+							// A bypass step carries the skipped block's card: it is the only way to read it on a phone.
+							const card = item.d && bypassed ? bypassed.card : item.card;
+							const label = item.d && bypassed ? `direct, ${bypassed.title} off` : item.label;
 							const via = (
-								<li key={`v${item.x1},${item.y1}`} className="pn-via">
-									<HoverCard
-										{...item.card}
-										trigger={
-											<button type="button" className="pn-edge" aria-label={`${item.label}: details`}>
-												via {item.label}
-											</button>
-										}
-									/>
+								<li key={key} className="pn-via">
+									<button
+										type="button"
+										className="pn-edge"
+										aria-expanded={open}
+										aria-controls={open ? `${key}-card` : undefined}
+										onClick={() => toggle(key)}
+									>
+										<span aria-hidden="true">↓</span>
+										<span className="lbl">via {label}</span>
+									</button>
+									{open && <StepCard card={card} id={`${key}-card`} />}
 								</li>
 							);
 							// The labelled edge sits between the lane's first and second block.

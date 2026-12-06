@@ -32,3 +32,11 @@ test('a hash carries only non-default keys and round-trips awkward hostnames', (
 test('a malformed number in the hash falls back to the default', () => {
 	expect(viewFromHash(new URLSearchParams('dw=wide&prob=1')).dw).toBe(DEF.dw);
 });
+
+test("a tab's hash carries only that tab's keys, so a shared link holds no other tab's filters", () => {
+	const view = { ...DEF, prob: 1, host: 'app.example.test', rq: '/api', fail: 1, topic: 'pass' } as View;
+	expect(buildHash('system', view)).toBe('#/system');
+	expect(buildHash('guide', view)).toBe('#/guide?topic=pass');
+	expect(buildHash('requests', view)).toBe('#/requests?rq=%2Fapi&fail=1');
+	expect(buildHash('routes', view)).toBe('#/routes?prob=1&host=app.example.test');
+});

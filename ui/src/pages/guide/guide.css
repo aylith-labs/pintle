@@ -1,3 +1,10 @@
+/* One reading column: paragraphs, code and tables share its width, so their right edges line up. */
+.guide article > div {
+	max-width: 720px;
+}
+.guide article p {
+	max-width: none;
+}
 .guide .gap-top {
 	margin-top: 10px;
 }
@@ -5,9 +12,74 @@
 	max-width: 320px;
 	margin-bottom: 12px;
 }
+.guide .gloss-empty {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 12px;
+}
+.guide .gloss-empty p {
+	margin: 0;
+}
 .guide .mini td.nowrap {
 	white-space: nowrap;
 }
 .guide .mini td.wrap .faint {
 	margin-top: 4px;
+}
+
+/* Wide windows: the nav and the article sit together in the middle rather than hugging the left. */
+.guide {
+	width: 100%;
+	max-width: 1200px;
+	align-self: center;
+}
+@container pt (min-width: 1201px) {
+	.guide {
+		border-inline: 1px solid var(--line);
+	}
+}
+
+/* Copy sits in its own bar above the sample, so it never covers a line of code. */
+.codebox .codebar {
+	display: flex;
+	justify-content: flex-end;
+	margin-bottom: 4px;
+}
+.codebox .codebar .btn {
+	position: static;
+	height: 28px;
+}
+
+/* The format choice fits the narrowest phone without a scrollbar: short labels there. */
+@container pt (max-width: 760px) {
+	.guide .seg {
+		overflow: visible;
+		max-width: 100%;
+	}
+	.guide .seg button {
+		flex: 1 1 auto;
+		padding: 0 8px;
+	}
+}
+
+/* A dotted term is a target of at least 24px (44px on touch) without moving the text around it. */
+dfn.term {
+	padding: 4px 2px;
+	margin: -4px -2px;
+	border-radius: 3px;
+	/* The dotted line stays under the text, not under the enlarged target. */
+	border-bottom: 0;
+	text-decoration: underline dotted;
+	text-underline-offset: 3px;
+}
+dfn.term:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 0;
+}
+@media (pointer: coarse) {
+	dfn.term {
+		padding: 14px 11px;
+		margin: -14px -11px;
+	}
 }

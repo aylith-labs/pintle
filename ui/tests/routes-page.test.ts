@@ -121,7 +121,7 @@ test('a selection the list does not have says so and keeps the list', () => {
 test('a selection the filters hide is still listed, with a notice', () => {
 	const html = render({ host: 'pool.lvh.me', q: 'zzz-no-match' }, pool, selfWith(null));
 	expect(html).toContain('your search or filters hide it');
-	expect(html).toContain('Clear filters');
+	expect(html).toContain('Show it');
 });
 
 test('no routes at all is its own empty state, not "No hosts match"', () => {
@@ -155,6 +155,6 @@ test('replicas share a path; different paths are paths; filters become pills', (
 		'pintle labels',
 		'Declared only',
 		'TCP',
-		'Degraded',
+		'Some errors or a replica down',
 	]);
 });

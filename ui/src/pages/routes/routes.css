@@ -21,18 +21,68 @@
 .rt-hits {
 	font-variant-numeric: tabular-nums;
 }
-/* "Group: Name prefix" is the widest value; reserve it so no grouping choice moves its neighbours. */
+/* "Group: Name prefix" is the widest value; reserve it so no grouping choice moves its neighbours.
+   "Group:" stays visible down to the phone layout: the button is a grouping, not a filter. */
 .pt-tool [data-pop="group"] {
 	min-width: 170px;
 }
 @container pt (min-width: 761px) and (max-width: 1180px) {
-	.pt-tool [data-pop="group"] {
-		min-width: 138px;
+	.pt-tool [data-pop="group"] .lbl {
+		display: inline;
+	}
+}
+/* Filters sizes to its content: no blank space after the label. */
+.pt-tool [data-pop="filters"] {
+	min-width: 0;
+}
+/* Problems keeps its red count while pressed. */
+.pt-tool .btn[aria-pressed="true"] .cnt.cnt-err {
+	background: var(--err);
+	color: #fff;
+}
+.dark .pt-tool .btn[aria-pressed="true"] .cnt.cnt-err {
+	color: #111;
+}
+/* Group headings fill their clipped cell: draw the focus ring inside. */
+.pt-t tr.grp button:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: -2px;
+}
+/* The heading takes focus on selection for screen readers; it is not a control, so no ring. */
+.dt-title h2:focus {
+	outline: none;
+}
+.dt-title .close {
+	margin-left: auto;
+	flex: none;
+}
+.dt-sec .causes {
+	margin: 0;
+	padding-left: 18px;
+	list-style: disc;
+}
+.dt-sec .causes li + li {
+	margin-top: 4px;
+}
+.dt-sec .mini code {
+	overflow-wrap: anywhere;
+}
+/* On touch a tap on a row's status selects the row; the details pane carries the same facts. */
+@media (pointer: coarse) {
+	.pt-t tr.row .st.hc-trigger {
+		pointer-events: none;
 	}
 }
 @container pt (max-width: 760px) {
 	.pt-tool [data-pop="group"] {
 		min-width: 118px;
+	}
+	.dt-title .close {
+		display: none;
+	}
+	/* One even gap between the phone toolbar's buttons, no split in the middle of the row. */
+	.pt-tool .sp {
+		display: none;
 	}
 	/* Host, Status and Errors must fit one phone width without a sideways scroll. */
 	.pt-t td.host .trunc {
@@ -83,15 +133,43 @@
 .pt-t.pt-t-fixed .c-cont {
 	width: 200px;
 }
+/* Mid widths: tighter columns so the list beside an open details pane needs no sideways scroll. */
+@container pt (min-width: 761px) and (max-width: 1279px) {
+	.pt-t.pt-t-fixed .c-host {
+		width: 34%;
+	}
+	.pt-t.pt-t-fixed .c-status {
+		width: 116px;
+	}
+	.pt-t.pt-t-fixed .c-target {
+		width: auto;
+	}
+	.pt-t.pt-t-fixed .c-spacer {
+		width: 0;
+	}
+	.pt-t.pt-t-fixed :is(th, td).spacer {
+		display: none;
+	}
+}
+/* Wide screens: longer names show in full; the spacer keeps a row's parts a glance apart. */
+@container pt (min-width: 1800px) {
+	.pt-t.pt-t-fixed .c-host {
+		width: 380px;
+	}
+	.pt-t.pt-t-fixed .c-target {
+		width: 340px;
+	}
+}
+/* Phones: Host takes the slack; the figure column is just wide enough for "100.0%" or "12 requests". */
 @container pt (max-width: 760px) {
 	.pt-t.pt-t-fixed .c-host {
-		width: 36cqw;
+		width: auto;
 	}
 	.pt-t.pt-t-fixed .c-status {
 		width: 112px;
 	}
 	.pt-t.pt-t-fixed .c-rate {
-		width: auto;
+		width: 96px;
 	}
 	.pt-t.pt-t-fixed .c-spacer {
 		width: 0;

@@ -64,6 +64,7 @@ export function RoutesPage({ model, self }: PageProps) {
 	const groups = useMemo(() => groupHosts(list, view), [list, view]);
 	const collapsed = useMemo(() => new Set(view.coll ? view.coll.split('|') : []), [view.coll]);
 	const anyOpen = groups.some(([name]) => !collapsed.has(name));
+	const groupCount = groups.filter(([name]) => name !== '').length;
 
 	const columns = useMemo(() => {
 		const wanted = splitList(narrow ? PHONE_COLS.routes : view.cols).filter((key): key is RouteColumn => key in RCOLS);
@@ -118,6 +119,26 @@ export function RoutesPage({ model, self }: PageProps) {
 		document.addEventListener('keydown', onKey);
 		return () => document.removeEventListener('keydown', onKey);
 	}, []);
+
+	// Escape closes the details pane, unless something nearer owns it: a field being typed in, an open popover or card.
+	const hasSelection = !!view.host;
+	useEffect(() => {
+		if (!hasSelection) return;
+		const onKey = (event: KeyboardEvent) => {
+			if (event.key !== 'Escape' || event.defaultPrevented) return;
+			const target = event.target;
+			if (
+				target instanceof HTMLElement &&
+				(target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))
+			)
+				return;
+			if (document.querySelector('#pt-layer .pop')) return;
+			event.preventDefault();
+			unselect();
+		};
+		document.addEventListener('keydown', onKey);
+		return () => document.removeEventListener('keydown', onKey);
+	}, [hasSelection, unselect]);
 
 	// Landing on a selection (a link, a click, Back): reveal its row, focus the detail heading; on deselect, return to the row.
 	const previous = useRef('');
@@ -177,6 +198,7 @@ export function RoutesPage({ model, self }: PageProps) {
 				unknownShown={unroutedMatches}
 				narrow={narrow}
 				anyOpen={anyOpen}
+				groupCount={groupCount}
 				onToggleAll={onToggleAll}
 				searchRef={searchRef}
 			/>
@@ -188,7 +210,7 @@ export function RoutesPage({ model, self }: PageProps) {
 						search or filters hide it.
 					</span>
 					<Button variant="ghost" style={{ height: 26 }} onClick={() => setView(NO_FILTERS)}>
-						Clear filters
+						Show it
 					</Button>
 				</div>
 			)}
@@ -229,8 +251,8 @@ export function RoutesPage({ model, self }: PageProps) {
 				<Splitter value={view.dw} onChange={(dw) => setView({ dw })} />
 				<aside
 					ref={detailRef}
-					className="pt-detail"
-					style={{ '--pt-dw': `${view.dw}px` } as CSSProperties}
+					className={`pt-detail${detail ? '' : ' is-empty'}`}
+					style={view.dw ? ({ '--pt-dw': `${view.dw}px` } as CSSProperties) : undefined}
 					aria-label="Host details"
 				>
 					{detail || (
@@ -264,10 +286,13 @@ function NoHosts({
 			</EmptyState>
 		);
 	const causes = [
-		view.q && `search “${view.q}”`,
-		view.prob ? 'Problems only' : '',
+		view.q && `your search “${view.q}”`,
+		view.prob ? 'the Problems only switch' : '',
 		activeFilters && `${activeFilters} filter${activeFilters > 1 ? 's' : ''}`,
-	].filter(Boolean);
+	].filter((cause): cause is string => !!cause);
+	const subject = causes.length > 1 ? `${causes.slice(0, -1).join(', ')} and ${causes.at(-1)}` : (causes[0] ?? '');
+	const plural = causes.length > 1 || activeFilters > 1;
+	const sentence = `${subject.charAt(0).toUpperCase()}${subject.slice(1)} ${plural ? 'hide' : 'hides'} all ${total} ${total === 1 ? 'host' : 'hosts'}.`;
 	return (
 		<EmptyState
 			title="No hosts match"
@@ -279,7 +304,7 @@ function NoHosts({
 				</>
 			}
 		>
-			{causes.join(', ')} hid all {total} {total === 1 ? 'host' : 'hosts'}.
+			{sentence}
 		</EmptyState>
 	);
 }

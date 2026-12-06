@@ -3,17 +3,23 @@ import type { View } from '../../state';
 import type { ProxyRequest } from '../../types';
 
 export const ROW_H = 34;
+/** A phone row: host over path, and a 44 px touch target. */
+export const STACK_ROW_H = 46;
 
-/** Grid track and the narrowest it may get (px), per column. */
-const TRACK: Record<RequestColumn, { css: string; min: number }> = {
-	host: { css: 'minmax(150px,1.1fr)', min: 150 },
-	path: { css: 'minmax(160px,2fr)', min: 160 },
-	status: { css: '76px', min: 76 },
-	ms: { css: '130px', min: 130 },
-	when: { css: '110px', min: 110 },
-	method: { css: '84px', min: 84 },
-	size: { css: '110px', min: 110 },
-	target: { css: 'minmax(150px,1fr)', min: 150 },
+/**
+ * Grid track, the narrowest it may get and the widest it is worth (px), per column. The grid stops
+ * growing at the sum of the widest, so on a wide screen a row's numbers stay beside its text instead
+ * of a screen away; the rest of the list is left empty.
+ */
+const TRACK: Record<RequestColumn, { css: string; min: number; max: number }> = {
+	host: { css: 'minmax(128px,1.1fr)', min: 128, max: 360 },
+	path: { css: 'minmax(160px,2fr)', min: 160, max: 720 },
+	status: { css: '76px', min: 76, max: 76 },
+	ms: { css: '130px', min: 130, max: 130 },
+	when: { css: '96px', min: 96, max: 96 },
+	method: { css: '100px', min: 100, max: 100 },
+	size: { css: '110px', min: 110, max: 110 },
+	target: { css: 'minmax(150px,1fr)', min: 150, max: 420 },
 };
 
 export function gridTemplate(cols: RequestColumn[]): string {
@@ -22,6 +28,10 @@ export function gridTemplate(cols: RequestColumn[]): string {
 
 export function gridMinWidth(cols: RequestColumn[]): number {
 	return cols.reduce((sum, key) => sum + TRACK[key].min, 0);
+}
+
+export function gridMaxWidth(cols: RequestColumn[]): number {
+	return cols.reduce((sum, key) => sum + TRACK[key].max, 0);
 }
 
 /** The shown columns: known keys only, Host always first, no repeats. */
@@ -60,21 +70,16 @@ export function curlOf(request: Pick<ProxyRequest, 'method' | 'hostname' | 'path
 export type FilterKey = 'meth' | 'scls' | 'dur' | 'range';
 export type Pill = { key: string; label: string };
 
-const DURATION_LABEL: Record<string, string> = { lt100: 'Under 100 ms', lt1s: 'Under 1 s', gt1s: '1 s or slower' };
-const RANGE_LABEL: Record<string, string> = {
-	'1m': 'Last minute',
-	'5m': 'Last 5 min',
-	'15m': 'Last 15 min',
-	'1h': 'Last hour',
-};
-export const CLASS_LABEL: Record<string, string> = { '499': 'Client closed (499)' };
+export const CLASS_LABEL: Record<string, string> = { '499': 'Client closed (499)', '0xx': 'No status' };
 
+/** A pill reads exactly as the option that set it. */
 export const DURATION_OPTIONS = [
 	{ value: '', label: 'Any' },
-	{ value: 'lt100', label: '< 100 ms' },
-	{ value: 'lt1s', label: '< 1 s' },
-	{ value: 'gt1s', label: '≥ 1 s' },
+	{ value: 'lt100', label: 'Under 100 ms' },
+	{ value: 'lt1s', label: 'Under 1 s' },
+	{ value: 'gt1s', label: '1 s or slower' },
 ];
+/** Under the heading "Received in the last"; a pill adds "Last" (it stands alone), the options would not fit with it. */
 export const RANGE_OPTIONS = [
 	{ value: '', label: 'All kept' },
 	{ value: '1m', label: '1 min' },
@@ -82,7 +87,11 @@ export const RANGE_OPTIONS = [
 	{ value: '15m', label: '15 min' },
 	{ value: '1h', label: '1 h' },
 ];
-export const CLASSES = ['2xx', '3xx', '4xx', '499', '5xx'];
+const DURATION_LABEL: Record<string, string> = Object.fromEntries(DURATION_OPTIONS.map((o) => [o.value, o.label]));
+const RANGE_LABEL: Record<string, string> = Object.fromEntries(RANGE_OPTIONS.map((o) => [o.value, `Last ${o.label}`]));
+/** Status classes in filter order. `1xx` and `0xx` (no status) are offered only when present or chosen. */
+export const CLASSES = ['1xx', '2xx', '3xx', '4xx', '499', '5xx', '0xx'];
+export const RARE_CLASSES = ['1xx', '0xx'];
 const STANDARD_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
 
 /** One removable pill per active filter; the key is `<filter>:<value>`. */
@@ -137,12 +146,40 @@ export function spanText(seconds: number): string {
  * New scrollTop that keeps the same row under the header after the list changed under it (new
  * requests land above). `null`: leave it. At the very top the list keeps following the newest.
  */
-export function anchoredScroll(prevIds: string[], ids: string[], scrollTop: number): number | null {
-	if (scrollTop < ROW_H || !prevIds.length) return null;
-	const was = Math.min(prevIds.length - 1, Math.floor(scrollTop / ROW_H));
+export function anchoredScroll(prevIds: string[], ids: string[], scrollTop: number, rowH = ROW_H): number | null {
+	if (scrollTop < rowH || !prevIds.length) return null;
+	const was = Math.min(prevIds.length - 1, Math.floor(scrollTop / rowH));
 	const now = ids.indexOf(prevIds[was]);
 	if (now < 0 || now === was) return null;
-	return Math.max(0, scrollTop + (now - was) * ROW_H);
+	return Math.max(0, scrollTop + (now - was) * rowH);
+}
+
+/** `<1` for a sub-millisecond duration, which rounding would show as a misleading 0. */
+export function msText(ms: number, format: (value: number) => string): string {
+	return ms > 0 && ms < 0.5 ? '<1' : format(Math.round(ms));
+}
+
+/** Seconds each Time option covers. */
+export const RANGE_SEC: Record<string, number> = { '1m': 60, '5m': 300, '15m': 900, '1h': 3600 };
+
+/** A failed read in plain words: the browser's and the client's wording is not for people. */
+export function plainFailure(failure: string): string {
+	if (/failed to fetch|networkerror|load failed|network/i.test(failure)) return "Can't reach pintle (network error)";
+	const code = /\((\d{3})\)/.exec(failure)?.[1];
+	if (code) return `pintle answered with an error (${code})`;
+	if (/timed? ?out|abort/i.test(failure)) return 'pintle did not answer in time';
+	return `Couldn't read the list (${failure})`;
+}
+
+/** Shortens a search echoed back in a sentence. */
+export function clip(text: string, max = 40): string {
+	return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+}
+
+/** `a`, `a and b`, `a, b and c` (or `or`). */
+export function joinWords(words: string[], last = 'and'): string {
+	if (words.length < 2) return words.join('');
+	return `${words.slice(0, -1).join(', ')} ${last} ${words[words.length - 1]}`;
 }
 
 export function statusMeaning(status: number): string {

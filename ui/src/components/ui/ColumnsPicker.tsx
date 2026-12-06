@@ -17,32 +17,49 @@ type Props = {
 	groupedColumn?: string;
 	/** Under 760 px: says the table shows a fixed phone set. */
 	narrow?: boolean;
+	/** How many columns the phone set shows, and the sentence saying which. */
+	narrowShown?: number;
+	narrowNote?: string;
 };
 
 /** The Columns button (`Columns 5/9`) and its live-apply popover: presets, checkboxes, drag or Alt+↑/↓ reorder. */
-export function ColumnsPicker({ columns, value, onChange, presets, groupedColumn, narrow }: Props) {
+export function ColumnsPicker({
+	columns,
+	value,
+	onChange,
+	presets,
+	groupedColumn,
+	narrow,
+	narrowShown = 3,
+	narrowNote = 'At this width the list shows Host, Status and one figure; widen the window to choose.',
+}: Props) {
 	const visible = value.split(',').filter((key) => key in columns);
 	const total = Object.keys(columns).length;
+	// Count what the table shows: a grouped column is in the group heading; a phone shows a fixed set.
+	const shown = narrow ? narrowShown : visible.filter((key) => key !== groupedColumn).length;
 	const presetValue = Object.values(presets).find((preset) => preset === value) ?? '';
 	return (
 		<Popover
 			label="Columns"
 			trigger={(props) => (
 				<Button icon="cols" {...props}>
-					<span className="lbl">Columns</span> <span className="num muted">{`${visible.length}/${total}`}</span>
+					<span className="lbl">Columns</span> <span className="num muted">{`${shown}/${total}`}</span>
 				</Button>
 			)}
 		>
 			<h4>Preset</h4>
 			<ButtonGroup
 				label="Column preset"
+				className="seg-fill"
 				options={Object.entries(presets).map(([name, keys]) => ({ value: keys, label: name }))}
 				value={presetValue}
 				onChange={onChange}
 			/>
 			<h4>Columns</h4>
-			<ColumnList columns={columns} visible={visible} onChange={onChange} groupedColumn={groupedColumn} />
-			{narrow && <p className="why why-flush">At this width the list shows Host, Status and one figure.</p>}
+			{narrow && <p className="why why-flush">{narrowNote}</p>}
+			<fieldset className="collist-set" disabled={narrow}>
+				<ColumnList columns={columns} visible={visible} onChange={onChange} groupedColumn={groupedColumn} />
+			</fieldset>
 		</Popover>
 	);
 }

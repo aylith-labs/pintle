@@ -9,7 +9,7 @@ type Props = {
 	onClearAll: () => void;
 };
 
-/** One removable pill per active filter, then "Clear all". Renders nothing with no filters. */
+/** One removable pill per active filter, then "Clear filters". Renders nothing with no filters. */
 export function FilterPills({ pills, onRemove, onClearAll }: Props) {
 	if (!pills.length) return null;
 	return (
@@ -23,7 +23,7 @@ export function FilterPills({ pills, onRemove, onClearAll }: Props) {
 				</span>
 			))}
 			<Button variant="ghost" onClick={onClearAll}>
-				Clear all
+				Clear filters
 			</Button>
 		</>
 	);

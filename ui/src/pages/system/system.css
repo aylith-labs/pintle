@@ -1,10 +1,8 @@
-/* The drawing keeps its 640 px width and scrolls inside .path; the hit buttons are percentages of this box. */
+/* Drawn from 600px of card width (below that the stacked list shows), never scaled past ~1.1x;
+   the hit buttons are percentages of this box. */
 .pn-wrap {
-	min-width: 640px;
-}
-.sys .mini .btn-ghost {
-	height: 26px;
-	padding: 0 6px;
+	max-width: 840px;
+	margin-inline: auto;
 }
 .sys .in > p.muted {
 	margin: 8px 0 0;
@@ -12,10 +10,100 @@
 .sys .cmd-after {
 	margin-top: 12px;
 }
-.sys .note {
+/* Body notes only: the section header's note keeps the header's own height. */
+.sys .in .note {
 	margin: 8px 0 0;
 	font-size: 12px;
 }
+.sys .cmd-unknown {
+	margin: 0 0 8px;
+}
 .path .n text.s {
 	font-size: 12px;
+}
+.hc code.nw,
+.pn-card code.nw {
+	white-space: nowrap;
+	overflow-wrap: normal;
+}
+
+/* Expected hosts: the host is a link to Routes; header and cell text start on one line. */
+.sys .mini.exp td {
+	vertical-align: baseline;
+}
+.sys .hostlink {
+	color: var(--accent);
+	text-decoration: none;
+	overflow-wrap: anywhere;
+	border-radius: 3px;
+}
+.sys .hostlink:hover {
+	text-decoration: underline;
+	text-underline-offset: 2px;
+}
+.sys .hostlink:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
+}
+.sys .mini.exp .proj {
+	display: block;
+	margin-top: 2px;
+}
+.sys .mini.exp .why-in {
+	display: none;
+}
+@container pt (min-width: 761px) {
+	.sys .hostlink {
+		white-space: nowrap;
+	}
+}
+/* A narrow card puts the reason under the host, at the table's full width. */
+@container pt (max-width: 760px) {
+	.sys .mini.exp .why {
+		display: none;
+	}
+	.sys .mini.exp .why-in {
+		display: block;
+		margin-top: 4px;
+		color: var(--text);
+	}
+}
+
+/* Phone list: a step's details open in place under it, one at a time. */
+.pn-step[aria-expanded="true"] {
+	border-color: var(--accent);
+}
+.pn-card {
+	margin: 4px 0 0;
+	padding: 10px;
+	border: 1px solid var(--line);
+	border-radius: 6px;
+	background: var(--sunk);
+	font-size: 12.5px;
+	overflow-wrap: anywhere;
+}
+.pn-card .tiplede {
+	max-width: none;
+}
+@container (max-width: 599px) {
+	/* The via row carries its own arrow, so the steps around it draw none. */
+	.pn-list li:has(+ li.pn-via)::after,
+	.pn-list li.pn-via::after {
+		content: none;
+	}
+	.pn-list .pn-edge {
+		display: flex;
+		align-items: center;
+		width: 100%;
+		justify-content: center;
+		gap: 6px;
+		min-height: 44px;
+		font-family: var(--mono);
+		font-size: 12px;
+		text-decoration: none;
+	}
+	.pn-list .pn-edge .lbl {
+		text-decoration: underline dotted;
+		text-underline-offset: 3px;
+	}
 }

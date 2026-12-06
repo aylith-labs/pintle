@@ -34,7 +34,10 @@ export const DEF = {
 	live: 1,
 	topic: 'add',
 	fmt: 'pintle',
-	dw: 440,
+	/** Glossary search. */
+	gq: '',
+	/** Details pane width in px; 0 = sized to the window (the stylesheet's default). */
+	dw: 0,
 };
 
 export type View = { [Key in keyof typeof DEF]: (typeof DEF)[Key] extends number ? number : string };
@@ -43,6 +46,15 @@ type Snapshot = { tab: Tab; view: View };
 
 const STORAGE_KEY = 'pintle:view';
 const KEYS = Object.keys(DEF) as (keyof View)[];
+/** The keys each tab's URL carries: a shared link holds only its own tab's state. */
+export const TAB_KEYS: Record<Tab, (keyof View)[]> = {
+	routes: ['q', 'prob', 'src', 'kind', 'stf', 'grp', 'sort', 'dir', 'cols', 'coll', 'host', 'dw'],
+	requests: ['rq', 'fail', 'meth', 'scls', 'dur', 'range', 'rsort', 'rdir', 'rcols', 'req', 'live', 'dw'],
+	system: [],
+	guide: ['topic', 'fmt', 'gq'],
+};
+/** A selection and a pause live in the URL only: a fresh visit opens live, with no details pane. */
+const NOT_STORED: (keyof View)[] = ['host', 'req', 'live'];
 const TAB_IDS = TABS.map(([id]) => id);
 const LEGACY: Record<string, Tab> = {
 	'': 'routes',
@@ -83,7 +95,7 @@ export function parseHash(hash: string): ParsedHash {
 
 export function buildHash(tab: Tab, view: View): string {
 	const params = new URLSearchParams();
-	for (const key of KEYS) {
+	for (const key of TAB_KEYS[tab]) {
 		const value = view[key];
 		if (value !== DEF[key] && value !== '') params.set(key, String(value));
 	}
@@ -110,7 +122,9 @@ function readStorage(): Record<string, unknown> | null {
 
 function writeStorage(view: View) {
 	try {
-		window.localStorage.setItem(STORAGE_KEY, JSON.stringify(view));
+		const stored: Partial<View> = { ...view };
+		for (const key of NOT_STORED) delete stored[key];
+		window.localStorage.setItem(STORAGE_KEY, JSON.stringify(stored));
 	} catch {
 		/* storage unavailable (sandboxed frame); the hash still carries the state */
 	}
@@ -135,7 +149,7 @@ function initial(): Snapshot {
 	const saved = readStorage();
 	// A key the link carries wins, so a shared URL opens as sent; storage fills the keys it omits.
 	assign(view, (key) => (parsed.params.has(key) ? parsed.params.get(key) : saved?.[key]));
-	if (view.dw < 320) view.dw = DEF.dw;
+	if (view.dw !== 0 && view.dw < 320) view.dw = DEF.dw;
 	return { tab: parsed.tab, view };
 }
 
@@ -150,7 +164,9 @@ function publish(next: Snapshot) {
 
 function onLocation() {
 	const parsed = parseHash(window.location.hash ?? '');
-	const view = viewFromHash(parsed.params);
+	// The hash describes its own tab's keys only; the other tabs keep what they had.
+	const view = { ...snapshot.view };
+	assign(view, (key) => (parsed.params.has(key) ? parsed.params.get(key) : DEF[key]), TAB_KEYS[parsed.tab]);
 	const next = { tab: parsed.tab, view };
 	if (!parsed.canonical) writeHistory(buildHash(next.tab, view), false);
 	if (buildHash(snapshot.tab, snapshot.view) === buildHash(next.tab, view)) return;
@@ -176,12 +192,12 @@ function subscribe(listener: () => void) {
 
 const getSnapshot = () => snapshot;
 
-/** Merges a patch into the view; replaces the current history entry. */
-export function setView(patch: ViewPatch | ((view: View) => ViewPatch)) {
+/** Merges a patch into the view; replaces the current history entry, or adds one with `push` (a topic change Back should undo). */
+export function setView(patch: ViewPatch | ((view: View) => ViewPatch), options: { push?: boolean } = {}) {
 	const resolved = typeof patch === 'function' ? patch(snapshot.view) : patch;
 	const view = { ...snapshot.view, ...resolved };
 	writeStorage(view);
-	writeHistory(buildHash(snapshot.tab, view), false);
+	writeHistory(buildHash(snapshot.tab, view), !!options.push);
 	publish({ tab: snapshot.tab, view });
 }
 

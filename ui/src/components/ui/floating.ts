@@ -62,7 +62,8 @@ export function scrollMovesAnchor(event: Event, anchor: HTMLElement | null): boo
 const FOCUSABLE = 'input:not([type=checkbox]),[role=menuitemradio],button:not([disabled]),input,select,a[href]';
 
 export function focusFirst(el: HTMLElement) {
-	const target = el.querySelector<HTMLElement>(FOCUSABLE) ?? el;
+	const checked = el.querySelector<HTMLElement>('[role=menuitemradio][aria-checked=true]:not([aria-disabled=true])');
+	const target = checked ?? el.querySelector<HTMLElement>(FOCUSABLE) ?? el;
 	target.focus({ preventScroll: true });
 }
 

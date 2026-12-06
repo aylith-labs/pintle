@@ -1,4 +1,12 @@
-import { type ReactNode, type RefCallback, useCallback, useEffect, useLayoutEffect, useState } from 'react';
+import {
+	type KeyboardEvent as ReactKeyboardEvent,
+	type ReactNode,
+	type RefCallback,
+	useCallback,
+	useEffect,
+	useLayoutEffect,
+	useState,
+} from 'react';
 import { createPortal } from 'react-dom';
 import { focusFirst, getLayer, placeAndFollow, scrollMovesAnchor } from './floating';
 
@@ -102,6 +110,7 @@ export function Popover({ label, trigger, children, open: controlled, onOpenChan
 						role="dialog"
 						aria-label={label}
 						tabIndex={-1}
+						onKeyDown={moveInMenu}
 					>
 						{typeof children === 'function' ? children(() => close(true)) : children}
 					</div>,
@@ -109,4 +118,26 @@ export function Popover({ label, trigger, children, open: controlled, onOpenChan
 				)}
 		</>
 	);
+}
+
+/** Up/Down (and Home/End) move between the items of a `role=menu` inside the panel. */
+function moveInMenu(event: ReactKeyboardEvent<HTMLDivElement>) {
+	const from = event.target as HTMLElement;
+	const menu = from.closest('[role=menu]');
+	if (!menu) return;
+	const items = [...menu.querySelectorAll<HTMLElement>('[role^=menuitem]:not([aria-disabled=true]):not([disabled])')];
+	const at = items.indexOf(from);
+	const next =
+		event.key === 'ArrowDown'
+			? items[(at + 1) % items.length]
+			: event.key === 'ArrowUp'
+				? items[(at - 1 + items.length) % items.length]
+				: event.key === 'Home'
+					? items[0]
+					: event.key === 'End'
+						? items[items.length - 1]
+						: null;
+	if (!next) return;
+	event.preventDefault();
+	next.focus();
 }

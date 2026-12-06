@@ -6,6 +6,7 @@ import { Tip } from '../../components/ui/Tip';
 import { abs, ago, fmtN, pct } from '../../format';
 import { type ModelHost, RCOLS, type RouteColumn, STC, srcLabel } from '../../model';
 import type { RouteStats } from '../../types';
+import { readableMs } from './helpers';
 import { PathsButton } from './PathsButton';
 import { StatusCell, UnroutedStatus } from './StatusCell';
 
@@ -124,9 +125,17 @@ function Row({
 	const own = (event: MouseEvent | KeyboardEvent) => event.currentTarget.contains(event.target as Node);
 	const onKeyDown = (event: KeyboardEvent<HTMLTableRowElement>) => {
 		if (!own(event)) return;
-		if (event.key === 'Enter' && event.target === event.currentTarget) {
+		const self = event.target === event.currentTarget;
+		if ((event.key === 'Enter' || event.key === ' ') && self) {
 			event.preventDefault();
 			onSelect();
+		} else if ((event.key === 'Home' || event.key === 'End') && self) {
+			const rows = event.currentTarget.closest('tbody')?.querySelectorAll<HTMLElement>('tr.row');
+			const target = rows?.[event.key === 'Home' ? 0 : rows.length - 1];
+			if (target) {
+				event.preventDefault();
+				target.focus();
+			}
 		} else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
 			const down = event.key === 'ArrowDown';
 			let next = down ? event.currentTarget.nextElementSibling : event.currentTarget.previousElementSibling;
@@ -162,7 +171,7 @@ function HostCell({ column, host, now }: { column: RouteColumn; host: ModelHost;
 			return (
 				<td className="host">
 					<div className="cell">
-						<Tip text={host.host}>
+						<Tip text={host.host} whenCut>
 							<span className="trunc hostname">{host.host}</span>
 						</Tip>
 						{host.kind === 'tcp' && <span className="faint mono port">:{host.listenPort}</span>}
@@ -172,13 +181,13 @@ function HostCell({ column, host, now }: { column: RouteColumn; host: ModelHost;
 		case 'status':
 			return (
 				<td>
-					<StatusCell host={host} now={now} />
+					<StatusCell host={host} now={now} inRow />
 				</td>
 			);
 		case 'source':
 			return (
 				<td>
-					<Tip text={srcLabel(host)}>
+					<Tip text={srcLabel(host)} whenCut>
 						<span className="trunc">{srcLabel(host)}</span>
 					</Tip>
 				</td>
@@ -190,7 +199,7 @@ function HostCell({ column, host, now }: { column: RouteColumn; host: ModelHost;
 						{host.paths.length > 1 ? (
 							<PathsButton host={host} />
 						) : host.paths.length ? (
-							<Tip text={host.paths[0].target}>
+							<Tip text={host.paths[0].target} whenCut>
 								<span className="trunc mono tgt">{host.paths[0].target}</span>
 							</Tip>
 						) : (
@@ -204,7 +213,7 @@ function HostCell({ column, host, now }: { column: RouteColumn; host: ModelHost;
 		case 'reqs':
 			return <td className="r">{stats ? fmtN(stats.totalRequests) : dash}</td>;
 		case 'avg':
-			return <td className="r">{stats ? fmtN(Math.round(stats.avgDurationMs)) : dash}</td>;
+			return <td className="r">{stats ? readableMs(stats.avgDurationMs) : dash}</td>;
 		case 'last':
 			return (
 				<td>
@@ -220,7 +229,7 @@ function HostCell({ column, host, now }: { column: RouteColumn; host: ModelHost;
 		case 'cont':
 			return (
 				<td>
-					<Tip text={host.containers.join(', ')}>
+					<Tip text={host.containers.join(', ')} whenCut>
 						<span className="trunc mono muted">{host.containers.join(', ') || '—'}</span>
 					</Tip>
 				</td>
@@ -242,11 +251,18 @@ function UnroutedCell({ column, stats, now }: { column: RouteColumn; stats: Rout
 		case 'status':
 			return (
 				<td>
-					<UnroutedStatus stats={stats} now={now} />
+					<UnroutedStatus stats={stats} now={now} inRow />
 				</td>
 			);
 		case 'rate':
-			return <td className="r">{stats.totalRequests ? pct(stats.errorCount / stats.totalRequests) : dash}</td>;
+			// Every one was a 404, so a rate says nothing; the count does.
+			return (
+				<td className="r">
+					<span className="trunc">
+						{fmtN(stats.totalRequests)} {stats.totalRequests === 1 ? 'request' : 'requests'}
+					</span>
+				</td>
+			);
 		case 'reqs':
 			return <td className="r">{fmtN(stats.totalRequests)}</td>;
 		case 'last':

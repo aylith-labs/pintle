@@ -1,4 +1,12 @@
-import { cloneElement, type HTMLAttributes, type ReactElement, type Ref, useMemo } from 'react';
+import {
+	cloneElement,
+	type HTMLAttributes,
+	type ReactElement,
+	type Ref,
+	type SyntheticEvent,
+	useMemo,
+	useRef,
+} from 'react';
 import { createPortal } from 'react-dom';
 import { chain, getLayer, mergeRefs } from './floating';
 import { useHoverFloat } from './useHoverFloat';
@@ -11,23 +19,35 @@ type Props = {
 	/** A single focusable element; it keeps its own handlers and ref. */
 	children: ReactElement<ChildProps>;
 	delay?: number;
+	/** Open only while the text is cut (the child, or a `.trunc` inside it, overflows). */
+	whenCut?: boolean;
 };
 
 /** A one-line tooltip on hover or keyboard focus. Never a `title=` attribute. */
-export function Tip({ text, children, delay = 400 }: Props) {
+export function Tip({ text, children, delay = 400, whenCut = false }: Props) {
 	const { open, trigger, floatingProps } = useHoverFloat(delay);
 	const own = children.props;
 	const ownRef = own.ref;
 	const anchorRef = trigger.ref;
-	const ref = useMemo(() => mergeRefs(ownRef, anchorRef), [ownRef, anchorRef]);
+	const local = useRef<HTMLElement | null>(null);
+	const ref = useMemo(() => mergeRefs(ownRef, anchorRef, local), [ownRef, anchorRef]);
+	const cut = () => {
+		const box = local.current?.querySelector<HTMLElement>('.trunc') ?? local.current;
+		return !box || box.scrollWidth > box.clientWidth + 1;
+	};
+	const gate =
+		<Event extends SyntheticEvent>(handler?: (event: Event) => void) =>
+		(event: Event) => {
+			if (!whenCut || cut()) handler?.(event);
+		};
 	if (!text) return children;
 	return (
 		<>
 			{cloneElement(children, {
 				ref,
-				onPointerEnter: chain(own.onPointerEnter, trigger.onPointerEnter),
+				onPointerEnter: chain(own.onPointerEnter, gate(trigger.onPointerEnter)),
 				onPointerLeave: chain(own.onPointerLeave, trigger.onPointerLeave),
-				onFocus: chain(own.onFocus, trigger.onFocus),
+				onFocus: chain(own.onFocus, gate(trigger.onFocus)),
 				onBlur: chain(own.onBlur, trigger.onBlur),
 			})}
 			{open &&

@@ -2,6 +2,8 @@
 /* The list: a header and a body inside one scroller; only the rows near the viewport exist. */
 .rq-grid {
 	min-width: var(--rq-min, 0);
+	/* Wide screens: the grid stops at the widest its columns are worth, so a row's text and its numbers stay a glance apart. */
+	max-width: var(--rq-max, 1680px);
 }
 .rq-body {
 	position: relative;
@@ -39,14 +41,6 @@
 	background: var(--warn-bg);
 	border-bottom-color: var(--warn-line);
 }
-.rq-skel > div {
-	display: flex;
-	align-items: center;
-	gap: 24px;
-	height: 34px;
-	padding: 0 10px;
-	border-bottom: 1px solid var(--line);
-}
 .rq-seen {
 	margin: 12px 16px 0;
 }
@@ -59,4 +53,172 @@
 		overflow: hidden;
 		clip: rect(0 0 0 0);
 	}
+}
+
+/* ---------- adversarial-review fixes (Requests only; every rule is scoped to an rq- class) ---------- */
+/* Rows the pointer is over read in both themes; a selected row keeps its own fill. */
+.rq-row:not([aria-selected="true"]):hover {
+	background: color-mix(in srgb, var(--text) 6%, var(--surface));
+}
+/* With every column on, the host stays put while the grid scrolls sideways. */
+.rq-head > div:first-child,
+.rq-row > div:first-child {
+	position: sticky;
+	left: 0;
+	z-index: 1;
+	background: inherit;
+}
+.rq-head > div:first-child {
+	background: var(--sunk);
+}
+/* The Host cell fills the row's height, so its fill and its share of the focus ring reach the row's edges. */
+.rq-row > div:first-child {
+	align-self: stretch;
+	line-height: 33px;
+}
+/* A response that ended early: the mark sits beside the status, with its reason on hover. */
+.rq-ab {
+	display: inline-flex;
+	align-items: center;
+	gap: 3px;
+}
+.rq-ab svg {
+	color: var(--warn);
+	flex: none;
+}
+.rq-ab-sub {
+	color: var(--warn);
+	font-weight: 600;
+}
+/* 499 (client closed) is neither a redirect nor a failure: its own colour, not the 3xx grey. */
+.rq-row .s499,
+.rq-dt .s499 {
+	color: var(--accent);
+	font-weight: 600;
+}
+/* Phone rows: host over path in the first cell. */
+.rq-row.rq-stack {
+	height: 46px;
+}
+.rq-row.rq-stack > div:first-child {
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	gap: 1px;
+	line-height: 1.25;
+}
+.rq-stack .rq-h,
+.rq-stack .rq-p {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.rq-stack .rq-h {
+	font-size: 11.5px;
+	color: var(--muted);
+}
+.rq-stack .rq-p {
+	color: var(--text);
+}
+/* The skeleton is the table: same header, same rows, laid out in flow. */
+.rq-skel .rq-row {
+	position: static;
+	cursor: default;
+}
+.rq-skel .rq-head .th {
+	display: flex;
+	align-items: center;
+	height: 100%;
+	padding: 0 10px;
+}
+.rq-skel .rq-row > div {
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	gap: 4px;
+}
+.rq-skel .rq-row > div.r {
+	align-items: flex-end;
+}
+/* Filter pills: their own line under the toolbar, starting at the left; Columns stays on line one. */
+.rq-tool .rq-pills {
+	order: 10;
+	flex: 1 1 100%;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+}
+.rq-tool .rq-pills .pill {
+	max-width: 100%;
+}
+/* The Filters button hugs its label; the spacer after it absorbs the count badge. */
+.rq-tool [data-pop="rfilters"] {
+	min-width: 0;
+}
+/* The count's focus ring hugs its text; the spacer before it keeps the controls to its right still. */
+.pt-tool.rq-tool .count.hc-trigger {
+	min-width: 0;
+}
+/* Before the first read the badge keeps its box but says nothing. */
+.rq-fail .cnt.rq-pending {
+	visibility: hidden;
+}
+/* Detail heading: the back arrow and the close button sit on the title's first line. */
+.rq-dt .dt-title {
+	align-items: flex-start;
+}
+.rq-dt .dt-title h2 {
+	flex: 1;
+	padding-top: calc((var(--h) - 1.45em) / 2);
+}
+.rq-dt .rq-close {
+	flex: none;
+	margin: 0 -6px 0 auto;
+}
+/* A path wraps at its separators (marked with <wbr>), not mid-word; a single overlong segment still breaks. */
+.rq-dt .rq-path {
+	overflow-wrap: break-word;
+	word-break: normal;
+}
+.rq-dt .kv dd {
+	overflow-wrap: break-word;
+}
+/* Button groups in the Filters popover fill its width, so their right edges line up. */
+.rq-pop .rq-seg {
+	display: flex;
+	width: 100%;
+}
+.rq-pop .rq-seg button {
+	flex: 1 1 auto;
+	white-space: nowrap;
+}
+.rq-pop .rq-why {
+	padding: 6px 2px 0;
+	margin: 0;
+	max-width: 340px;
+}
+/* Touch: the clear-search button and filter rows meet the app's 44 px target. */
+@media (pointer: coarse) {
+	.rq-tool .input .clear {
+		min-width: 44px;
+		height: 100%;
+		margin-right: -8px;
+	}
+	.rq-pop .opt {
+		min-height: 44px;
+	}
+}
+@container pt (max-width: 760px) {
+	.rq-dt .rq-close {
+		display: none;
+	}
+}
+/* The sticky Host cell paints over the row's inset focus ring: it draws its own share of the ring. */
+.rq-row:focus-visible > div:first-child {
+	box-shadow:
+		inset 2px 0 0 var(--accent),
+		inset 0 2px 0 var(--accent),
+		inset 0 -2px 0 var(--accent);
 }

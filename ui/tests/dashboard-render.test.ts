@@ -100,8 +100,8 @@ test('a failed refresh with last-good data keeps the page and shows the stale ba
 	const { App } = await import('../src/App');
 	const html = renderToStaticMarkup(createElement(App));
 	expect(html).toContain('role="alert"');
-	expect(html).toContain('Figures stopped refreshing 25s ago.');
-	expect(html).toContain('GET /api/stats: Proxy API request failed (503).');
+	expect(html).toContain('Figures stopped refreshing at ');
+	expect(html).toContain('Proxy API request failed (503). Retrying on its own.');
 	expect(html).toContain('Retry now');
 	expect(html).toContain('Figures from <b>25s ago</b>');
 	expect(html).not.toContain('reach pintle');
