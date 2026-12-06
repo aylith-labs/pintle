@@ -1,9 +1,19 @@
+export type RouteSource = 'docker' | 'static' | 'traefik' | 'caddy';
+
 export type ProxyRoute = {
 	hostname: string;
 	path: string;
 	target: string;
 	stripPath: boolean;
-	source: 'docker' | 'static' | 'traefik';
+	source: RouteSource;
+	containerName?: string;
+};
+
+export type TcpRoute = {
+	hostname: string;
+	listenPort: number;
+	target: string;
+	source: RouteSource;
 	containerName?: string;
 };
 
@@ -22,6 +32,24 @@ export type ProxyStaticRoute = {
 
 export type RuntimeMode = 'docker' | 'host-native';
 
+export type BackendProbe = {
+	hostname: string;
+	pool: string;
+	path: string;
+	targetOrigin: string;
+	state: 'unknown' | 'ready' | 'down';
+	lastCheckAgeMs: number | null;
+	ageCapped: boolean;
+};
+
+export type BackendHealthSnapshot = {
+	generation: number;
+	running: boolean;
+	receivedAtMs?: number;
+	backends: BackendProbe[] | null;
+};
+
+/** `GET /api/topology`. Go nil slices arrive as `null`. */
 export type ProxyTopology = {
 	backendHealth?: BackendHealthSnapshot;
 	mode: RuntimeMode;
@@ -36,21 +64,7 @@ export type ProxyTopology = {
 	routes: ProxyRoute[] | null;
 	containers: ProxyContainer[] | null;
 	staticRoutes: ProxyStaticRoute[] | null;
-};
-
-export type BackendHealthSnapshot = {
-	generation: number;
-	running: boolean;
-	receivedAtMs?: number;
-	backends: {
-		hostname: string;
-		pool: string;
-		path: string;
-		targetOrigin: string;
-		state: 'unknown' | 'ready' | 'down';
-		lastCheckAgeMs: number | null;
-		ageCapped: boolean;
-	}[];
+	tcpRoutes: TcpRoute[] | null;
 };
 
 export type RouteStats = {
@@ -61,10 +75,11 @@ export type RouteStats = {
 };
 
 export type ProxyStats = {
+	/** Seconds since the stats collector started. */
 	uptime: number;
 	totalRequests: number;
-	hostStats: Record<string, RouteStats>;
-	edgeStats: Record<string, RouteStats>;
+	hostStats: Record<string, RouteStats> | null;
+	edgeStats: Record<string, RouteStats> | null;
 };
 
 export type ProxyRequest = {
@@ -75,20 +90,42 @@ export type ProxyRequest = {
 	target: string;
 	status: number;
 	durationMs: number;
+	bytes?: number;
+	aborted?: boolean;
 };
 
-export type TimeRange = '5m' | '15m' | '30m' | '1h' | '6h' | '1d' | '1w' | 'all';
-
-export type MethodFilter = 'ALL' | 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
-
-export type StatusFilter = 'ALL' | '2xx' | '3xx' | '4xx' | '5xx';
-
-export type DurationFilter = 'ALL' | '<100ms' | '<500ms' | '<1s' | '>1s';
-
-export type ActivityFilters = {
-	timeRange: TimeRange;
-	method: MethodFilter;
+export type ExpectedHost = {
 	host: string;
-	status: StatusFilter;
-	duration: DurationFilter;
+	why?: string;
+	project?: string;
+	routed: boolean;
+};
+
+/** `GET /api/self`. Fields marked optional are `omitempty` on the Go side. */
+export type ProxySelf = {
+	version: string;
+	uptimeSec: number;
+	inDocker: boolean;
+	container: {
+		containerName?: string;
+		composeProject?: string;
+		workingDir?: string;
+		/** Path inside the container → its source on the host. */
+		mounts?: Record<string, string>;
+	};
+	pidHostNote?: string;
+	staticOnly: boolean;
+	loopbackAddress?: string;
+	routesFile: string;
+	routesFileHost?: string;
+	certsDir: string;
+	certsDirHost?: string;
+	certDomains: string[] | null;
+	baseDomain: string;
+	dashboardHost: string;
+	dockerNetwork: string;
+	labelPrefix: string;
+	labelDialects: string[] | null;
+	restartCommand: string;
+	expected: ExpectedHost[] | null;
 };

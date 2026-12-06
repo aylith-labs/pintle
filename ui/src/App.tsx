@@ -1,149 +1,413 @@
-import { BookOpen, ChartLine, FlowArrow, ListBullets, ListMagnifyingGlass, Plugs } from '@phosphor-icons/react';
-import { useCallback, useEffect, useState } from 'react';
-import { SettingsMenu } from './components/SettingsMenu';
-import { useFontSize, useStats, useTheme, useTopology } from './hooks';
-import { ActivityPage } from './pages/ActivityPage';
-import { ArchitecturePage } from './pages/ArchitecturePage';
-import { DashboardPage } from './pages/DashboardPage';
-import { EndpointsPage } from './pages/EndpointsPage';
-import { GlossaryPage } from './pages/GlossaryPage';
+import { useEffect, useMemo } from 'react';
+import { Button, IconButton } from './components/ui/Button';
+import { Callout } from './components/ui/Callout';
+import { Chip } from './components/ui/Chip';
+import { CopyButton } from './components/ui/CopyButton';
+import { HoverCard } from './components/ui/HoverCard';
+import { Icon, Logo } from './components/ui/Icon';
+import { KvGrid } from './components/ui/KvGrid';
+import { Skeleton } from './components/ui/Skeleton';
+import { abs, ago, clock, dur } from './format';
+import {
+	type Polled,
+	REQUESTS_MS,
+	STATS_MS,
+	TOPOLOGY_MS,
+	useNow,
+	useSelf,
+	useStats,
+	useTheme,
+	useTopology,
+} from './hooks';
+import { model as buildModel, type Model, modeName } from './model';
+import { GuidePage } from './pages/GuidePage';
+import { RequestsPage } from './pages/RequestsPage';
+import { RoutesPage } from './pages/RoutesPage';
+import { SystemPage } from './pages/SystemPage';
+import { TABS, type Tab, useTab } from './state';
+import type { ProxySelf, ProxyStats, ProxyTopology } from './types';
 
-type Page = 'dashboard' | 'activity' | 'architecture' | 'glossary' | 'endpoints';
+/** What the unreachable screen needs from earlier visits, kept in this browser. */
+type Remembered = { lastOkAt?: number; restartCommand?: string; containerName?: string; dashboardHost?: string };
+const REMEMBER_KEY = 'pintle:last-known';
 
-const pages = ['dashboard', 'activity', 'architecture', 'glossary', 'endpoints'] as const satisfies readonly Page[];
-
-function hashToPage(hash: string): Page {
-	const path = hash.replace('#/', '') as Page;
-	return pages.includes(path) ? path : 'dashboard';
+function readRemembered(): Remembered {
+	try {
+		const parsed: unknown = JSON.parse(window.localStorage.getItem(REMEMBER_KEY) ?? 'null');
+		return parsed && typeof parsed === 'object' ? (parsed as Remembered) : {};
+	} catch {
+		return {};
+	}
 }
 
-function useRoute(): { page: Page; navigate: (p: Page) => void } {
-	const [page, setPage] = useState<Page>(() => hashToPage(window.location.hash));
-
-	useEffect(() => {
-		function onHashChange() {
-			setPage(hashToPage(window.location.hash));
-		}
-		window.addEventListener('hashchange', onHashChange);
-		return () => window.removeEventListener('hashchange', onHashChange);
-	}, []);
-
-	const navigate = useCallback((p: Page) => {
-		window.location.hash = p === 'dashboard' ? '#/' : `#/${p}`;
-	}, []);
-
-	return { page, navigate };
+function remember(patch: Remembered) {
+	try {
+		window.localStorage.setItem(REMEMBER_KEY, JSON.stringify({ ...readRemembered(), ...patch }));
+	} catch {
+		/* storage unavailable: the unreachable screen falls back to "not recorded" */
+	}
 }
 
-const navItems: { page: Page; label: string; icon: typeof ChartLine }[] = [
-	{ page: 'dashboard', label: 'Dashboard', icon: ChartLine },
-	{ page: 'activity', label: 'Activity', icon: ListMagnifyingGlass },
-	{ page: 'architecture', label: 'Architecture', icon: BookOpen },
-	{ page: 'glossary', label: 'Glossary', icon: ListBullets },
-	{ page: 'endpoints', label: 'Endpoints', icon: Plugs },
-];
+const THEME_NAMES = { system: 'System', light: 'Light', dark: 'Dark' };
+
+type Feed = { name: string; noun: string; path: string; read: Polled<unknown> };
 
 export function App() {
-	const { data: topology, isLoading: topoLoading, error: topologyError, retry: retryTopology } = useTopology();
-	const { data: stats } = useStats();
-	const { theme, setTheme } = useTheme();
-	const { size: fontSize, setSize: setFontSize, sizes: fontSizes, scale: fontScale } = useFontSize();
-	const { page, navigate } = useRoute();
+	const topology = useTopology();
+	const stats = useStats();
+	const self = useSelf();
+	const { theme, cycleTheme } = useTheme();
+	const [tab, go] = useTab();
 
-	if (topoLoading) {
-		return (
-			<div className="min-h-screen bg-gray-50 dark:bg-zinc-950 flex items-center justify-center">
-				<div className="text-sm text-gray-400 dark:text-zinc-500 font-mono animate-pulse">Loading proxy data...</div>
-			</div>
-		);
-	}
-	if (!topology) {
-		return (
-			<div className="min-h-screen bg-gray-50 dark:bg-zinc-950 flex items-center justify-center p-6 text-gray-900 dark:text-zinc-100">
-				<div
-					role="alert"
-					className="max-w-md rounded-xl border border-gray-200 bg-white p-6 text-center dark:border-zinc-800 dark:bg-zinc-900"
-				>
-					<h1 className="text-lg font-semibold">Proxy data is unavailable</h1>
-					<p className="mt-2 text-sm text-gray-600 dark:text-zinc-300">
-						{topologyError ?? 'The dashboard could not load its route data.'}
-					</p>
-					<button
-						type="button"
-						onClick={retryTopology}
-						className="mt-4 min-h-11 rounded-lg bg-indigo-600 px-5 font-medium text-white hover:bg-indigo-700"
-					>
-						Retry connection
-					</button>
-				</div>
-			</div>
-		);
-	}
+	const model = useMemo(
+		() => (topology.data ? buildModel(topology.data, stats.data, self.data) : null),
+		[topology.data, stats.data, self.data],
+	);
+
+	useEffect(() => {
+		if (topology.lastOkAt) remember({ lastOkAt: topology.lastOkAt });
+	}, [topology.lastOkAt]);
+	useEffect(() => {
+		if (self.data)
+			remember({
+				restartCommand: self.data.restartCommand,
+				containerName: self.data.container?.containerName,
+				dashboardHost: self.data.dashboardHost,
+			});
+	}, [self.data]);
+
+	const down = !topology.data && topology.failure !== null;
+	const feeds: Feed[] = [
+		{ name: 'Routes', noun: 'routes', path: '/api/topology', read: topology },
+		{ name: 'Figures', noun: 'figures', path: '/api/stats', read: stats },
+		{ name: 'Runtime facts', noun: 'runtime facts', path: '/api/self', read: self },
+	];
+	const stale = feeds.filter((feed) => feed.read.failure && feed.read.data !== null);
 
 	return (
-		<div className="h-screen flex flex-col overflow-hidden bg-gray-50 dark:bg-zinc-950 text-gray-900 dark:text-zinc-100">
-			{/* Header */}
-			<header className="shrink-0 border-b border-gray-200/60 dark:border-zinc-800 bg-white/80 dark:bg-zinc-900/80 glass sticky top-0 z-50">
-				<div className="px-4 py-2 flex items-center justify-between">
-					<div className="flex items-center gap-4">
-						<div className="flex items-center gap-2.5">
-							<FlowArrow size={20} weight="bold" className="text-indigo-500" />
-							<h1 className="text-sm font-semibold tracking-tight">pintle</h1>
-						</div>
-
-						{/* Navigation */}
-						<nav className="flex items-center gap-1 ml-2">
-							{navItems.map((item) => {
-								const isActive = page === item.page;
-								const Icon = item.icon;
-								return (
-									<button
-										key={item.page}
-										type="button"
-										onClick={() => navigate(item.page)}
-										className={`flex items-center gap-1.5 px-4 py-2 rounded-md text-[0.6875rem] font-medium transition-colors ${
-											isActive
-												? 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400'
-												: 'text-gray-500 dark:text-zinc-400 hover:bg-gray-100 dark:hover:bg-zinc-800'
-										}`}
-									>
-										<Icon size={13} weight={isActive ? 'bold' : 'regular'} />
-										{item.label}
-									</button>
-								);
-							})}
-						</nav>
-					</div>
-
-					<SettingsMenu
-						theme={theme}
-						setTheme={setTheme}
-						fontSize={fontSize}
-						fontSizes={fontSizes}
-						onFontSizeChange={setFontSize}
+		<div className="pt">
+			<header className="pt-top">
+				<div className="pt-brand">
+					<Logo />
+					<span>pintle</span>
+				</div>
+				<div className="pt-tabs" role="tablist" aria-label="Pages">
+					{TABS.map(([id, label]) => (
+						<button
+							key={id}
+							type="button"
+							role="tab"
+							className="pt-tab"
+							aria-selected={id === tab}
+							onClick={() => go(id)}
+						>
+							{label}
+							{id === 'routes' && model && <span className="cnt">{model.hosts.length}</span>}
+						</button>
+					))}
+				</div>
+				<label className="pt-tabpick">
+					<span className="sr">Page</span>
+					<select value={tab} onChange={(event) => go(event.target.value as Tab)}>
+						{TABS.map(([id, label]) => (
+							<option key={id} value={id}>
+								{label}
+							</option>
+						))}
+					</select>
+				</label>
+				<div className="pt-status">
+					{down && (
+						<Chip tone="err" icon="warn">
+							<b>Not reachable</b>
+						</Chip>
+					)}
+					{model && topology.data && (
+						<StatusChips
+							topology={topology.data}
+							self={self}
+							stats={stats}
+							model={model}
+							onSystem={() => go('system')}
+							onProblems={() => go('routes', { prob: 1 })}
+						/>
+					)}
+					<IconButton
+						icon={theme}
+						label={`Theme: ${THEME_NAMES[theme]}`}
+						tip={`Theme: ${THEME_NAMES[theme]} (click to cycle)`}
+						onClick={cycleTheme}
 					/>
 				</div>
 			</header>
-
-			{/* Content */}
-			<main className="flex-1 min-h-0 overflow-y-auto px-4 pt-4 pb-3">
-				{topologyError && (
-					<div
-						role="alert"
-						className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100"
-					>
-						<span>Route data could not refresh. Showing the last known routes.</span>
-						<button type="button" onClick={retryTopology} className="min-h-11 font-semibold underline">
-							Retry connection
-						</button>
-					</div>
+			{stale.length > 0 && <StaleBanner feeds={stale} />}
+			<main className="pt-body">
+				{tab === 'guide' ? (
+					<GuidePage self={self.data} topology={topology.data} />
+				) : down ? (
+					<Unreachable topology={topology} self={self.data} onGuide={() => go('guide')} />
+				) : !topology.data || !model ? (
+					<ShellSkeleton />
+				) : (
+					<TabBody tab={tab} topology={topology.data} stats={stats.data} self={self.data} model={model} />
 				)}
-				{page === 'dashboard' && <DashboardPage topology={topology} stats={stats} scale={fontScale} />}
-				{page === 'activity' && <ActivityPage topology={topology} stats={stats} />}
-				{page === 'architecture' && <ArchitecturePage mode={topology?.mode ?? null} />}
-				{page === 'glossary' && <GlossaryPage />}
-				{page === 'endpoints' && <EndpointsPage />}
 			</main>
+		</div>
+	);
+}
+
+function TabBody({
+	tab,
+	...props
+}: {
+	tab: Exclude<Tab, 'guide'>;
+	topology: ProxyTopology;
+	stats: ProxyStats | null;
+	self: ProxySelf | null;
+	model: Model;
+}) {
+	if (tab === 'requests') return <RequestsPage {...props} />;
+	if (tab === 'system') return <SystemPage {...props} />;
+	return <RoutesPage {...props} />;
+}
+
+type ChipsProps = {
+	topology: ProxyTopology;
+	self: Polled<ProxySelf>;
+	stats: Polled<ProxyStats>;
+	model: Model;
+	onSystem: () => void;
+	onProblems: () => void;
+};
+
+function StatusChips({ topology, self, stats, model, onSystem, onProblems }: ChipsProps) {
+	const now = useNow(1000);
+	const mode = modeName(self.data, topology);
+	const sinceRead = self.data && self.lastOkAt ? Math.max(0, (now - self.lastOkAt) / 1000) : 0;
+	const uptime = model.uptime + sinceRead;
+	const statsStale = stats.failure !== null;
+	const problems = model.problems;
+	return (
+		<>
+			<HoverCard
+				title="Runtime"
+				rows={[
+					['Mode', mode],
+					['Container', self.data?.container?.containerName || '—'],
+					['Version', self.data?.version ?? 'not reported yet'],
+				]}
+				extra={<div className="tipnote">Click for the System tab.</div>}
+				trigger={
+					<Chip className="wide-only" icon="system" onClick={onSystem}>
+						<b>{mode}</b>
+					</Chip>
+				}
+			/>
+			<HoverCard
+				title="Running since"
+				rows={[
+					['Started', abs(now - uptime * 1000)],
+					['Uptime', dur(uptime)],
+				]}
+				trigger={
+					<button type="button" className="chip wide-only">
+						Up <b className="num">{dur(uptime)}</b>
+					</button>
+				}
+			/>
+			<HoverCard
+				title={statsStale ? 'Figures are not refreshing' : 'Refresh'}
+				rows={[
+					['Routes', `every ${TOPOLOGY_MS / 1000} s`],
+					['Figures', `every ${STATS_MS / 1000} s`],
+					['Requests', `every ${REQUESTS_MS / 1000} s, only while Requests is open`],
+					['Cost', 'local GET requests to pintle itself; nothing leaves the machine'],
+					statsStale && ['Last error', stats.failure],
+					statsStale && ['Last figures', stats.lastOkAt ? abs(stats.lastOkAt) : 'none yet'],
+				]}
+				trigger={
+					<button type="button" className="chip wide-only">
+						<span className={`dot ${statsStale ? 'warn' : 'ok'}`} />
+						{!statsStale ? (
+							'Live'
+						) : stats.lastOkAt ? (
+							<>
+								Figures from <b>{ago(stats.lastOkAt, now)}</b>
+							</>
+						) : (
+							'No figures'
+						)}
+					</button>
+				}
+			/>
+			{problems ? (
+				<HoverCard
+					title={`${problems} ${problems === 1 ? 'problem' : 'problems'}`}
+					lede="Hosts that are not routed, failing, missing a replica or answering with errors, counted from since-start figures."
+					rows={[
+						['Hosts', String(model.hosts.filter((host) => host.problem).length)],
+						!!model.unrouted?.totalRequests && ['Unknown hosts', 'requests arrived for hostnames with no route'],
+					]}
+					extra={<div className="tipnote">Click to list them on Routes.</div>}
+					trigger={
+						<Chip tone="err" icon="warn" onClick={onProblems}>
+							<b className="num">{problems}</b>
+							<span className="w"> {problems === 1 ? 'problem' : 'problems'}</span>
+						</Chip>
+					}
+				/>
+			) : (
+				<HoverCard
+					title="No problems"
+					lede="Every host is routed and answering, and no request arrived for an unknown host."
+					trigger={
+						<button type="button" className="chip">
+							<span className="dot ok" />
+							No problems
+						</button>
+					}
+				/>
+			)}
+		</>
+	);
+}
+
+function StaleBanner({ feeds }: { feeds: Feed[] }) {
+	const now = useNow(1000);
+	const first = feeds[0];
+	const since = first.read.lastOkAt;
+	const names = feeds.map((feed) => feed.noun).join(' and ');
+	return (
+		<div className="pt-banner" role="alert">
+			<Icon name="warn" />
+			<span className="grow">
+				<b>
+					{names[0].toUpperCase() + names.slice(1)} stopped refreshing{since ? ` ${ago(since, now)}` : ''}.
+				</b>{' '}
+				<span className="muted">
+					{feeds.map((feed) => `GET ${feed.path}: ${feed.read.failure}.`).join(' ')}
+					{since ? ` Showing ${first.noun} from ${clock(since)}.` : ''}
+				</span>
+			</span>
+			<Button
+				icon="refresh"
+				onClick={() => {
+					for (const feed of feeds) feed.read.retry();
+				}}
+			>
+				Retry now
+			</Button>
+		</div>
+	);
+}
+
+type UnreachableProps = {
+	topology: Polled<ProxyTopology>;
+	self: ProxySelf | null;
+	onGuide: () => void;
+};
+
+function Unreachable({ topology, self, onGuide }: UnreachableProps) {
+	const now = useNow(1000);
+	const known = useMemo(readRemembered, []);
+	const host = self?.dashboardHost ?? known.dashboardHost ?? window.location.host;
+	const restart = self?.restartCommand ?? known.restartCommand;
+	const container = self?.container?.containerName ?? known.containerName;
+	const nextIn = topology.nextAt ? Math.max(0, Math.ceil((topology.nextAt - now) / 1000)) : null;
+	return (
+		<div className="down">
+			<section className="card" aria-labelledby="down-title">
+				<header>
+					<Icon name="warn" size={20} />
+					<h2 id="down-title">Can't reach pintle</h2>
+				</header>
+				<div className="in">
+					<KvGrid
+						rows={[
+							['Tried', <code key="tried">{`GET https://${host}/api/topology`}</code>],
+							['Answer', topology.failure ?? 'No answer yet'],
+							[
+								'Last success',
+								known.lastOkAt
+									? `${abs(known.lastOkAt)} (${ago(known.lastOkAt, now)})`
+									: 'None recorded in this browser',
+							],
+							[
+								'Next try',
+								topology.isLoading || topology.isRefreshing
+									? 'trying now'
+									: nextIn !== null
+										? `in ${nextIn} s, automatically`
+										: 'when you retry',
+							],
+						]}
+					/>
+					<h3>Likely causes</h3>
+					<ul>
+						<li>The pintle container stopped or is restarting.</li>
+						<li>Another proxy took port 443 (a Traefik or Caddy container).</li>
+						<li>
+							The routes file was rejected at start-up, so pintle exited.{' '}
+							<code>{container ? `docker logs ${container}` : 'docker compose logs pintle'}</code> shows why.
+						</li>
+					</ul>
+					<div className="dt-acts">
+						<Button variant="primary" icon="refresh" onClick={topology.retry}>
+							Retry now
+						</Button>
+						<CopyButton text="pintle doctor" label="Copy pintle doctor" />
+						{restart ? (
+							<CopyButton text={restart} label="Copy restart command" />
+						) : (
+							<Button icon="copy" disabled>
+								Copy restart command
+							</Button>
+						)}
+						<Button onClick={onGuide}>Open the Guide</Button>
+					</div>
+					{restart ? (
+						<p className="muted note">
+							The restart command is the last one pintle reported. This page came from pintle too, so reloading it fails
+							until pintle is back; the Guide still works.
+						</p>
+					) : (
+						<Callout className="note">
+							<p>
+								No restart command is recorded in this browser yet: pintle reports it once it answers. From the pintle
+								checkout, <code>docker compose up -d --build</code> starts the container.
+							</p>
+						</Callout>
+					)}
+				</div>
+			</section>
+		</div>
+	);
+}
+
+/** The Routes layout at its final size: toolbar, header and rows. Bars appear after ~200 ms. */
+function ShellSkeleton() {
+	const widths = ['34%', '22%', '41%', '28%', '37%', '19%', '31%', '25%'];
+	return (
+		<div className="pt-split" aria-busy="true">
+			<span className="sr" role="status">
+				Loading routes
+			</span>
+			<div className="pt-list">
+				<div className="pt-tool">
+					<Skeleton width="300px" height="var(--h)" />
+					<Skeleton width="110px" height="var(--h)" />
+					<Skeleton width="106px" height="var(--h)" />
+				</div>
+				<div className="pt-skel-rows">
+					{widths.map((width) => (
+						<div key={width}>
+							<Skeleton width={width} height="14px" />
+							<Skeleton width="80px" height="14px" />
+							<Skeleton width="120px" height="14px" />
+						</div>
+					))}
+				</div>
+			</div>
 		</div>
 	);
 }

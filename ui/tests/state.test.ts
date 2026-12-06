@@ -1,0 +1,34 @@
+import { expect, test } from 'bun:test';
+import { buildHash, DEF, parseHash, type View, viewFromHash } from '../src/state';
+
+test('old routes redirect to the new tabs', () => {
+	const cases: [string, string][] = [
+		['', 'routes'],
+		['#/', 'routes'],
+		['#/dashboard', 'routes'],
+		['#/activity', 'requests'],
+		['#/architecture', 'system'],
+		['#/glossary', 'guide'],
+		['#/endpoints', 'guide'],
+		['#/nonsense', 'routes'],
+	];
+	for (const [hash, tab] of cases) {
+		expect(parseHash(hash)).toMatchObject({ tab, canonical: false });
+	}
+	expect(parseHash('#/system')).toMatchObject({ tab: 'system', canonical: true });
+});
+
+test('a hash carries only non-default keys and round-trips awkward hostnames', () => {
+	const view = { ...DEF, host: '(unrouted)', q: '*.example.test & co', prob: 1, dw: 512 } as View;
+	const hash = buildHash('routes', view);
+	expect(hash.startsWith('#/routes?')).toBe(true);
+	expect(hash).not.toContain('grp=');
+	const parsed = parseHash(hash);
+	expect(parsed.tab).toBe('routes');
+	expect(viewFromHash(parsed.params)).toEqual(view);
+	expect(buildHash('guide', { ...DEF } as View)).toBe('#/guide');
+});
+
+test('a malformed number in the hash falls back to the default', () => {
+	expect(viewFromHash(new URLSearchParams('dw=wide&prob=1')).dw).toBe(DEF.dw);
+});

@@ -21,7 +21,7 @@ export const endpoints: Endpoint[] = [
 		method: 'GET',
 		path: '/api/topology',
 		description:
-			'Returns the full proxy topology including SNI router config, HTTPS server, HTTP redirect, Traefik status, all active routes, Docker containers, and static routes.',
+			'Returns the full proxy topology including SNI router config, HTTPS server, HTTP redirect, Traefik status, all active routes, Docker containers, static routes, TCP routes and the readiness-probe snapshot.',
 		responseType: 'ProxyTopology',
 	},
 	{
@@ -46,6 +46,20 @@ export const endpoints: Endpoint[] = [
 				default: '50',
 			},
 		],
+	},
+	{
+		method: 'GET',
+		path: '/api/self',
+		description:
+			'Returns what pintle is: version, uptime, Docker or host-native or static-only mode, its container and mounts, routes file and certificate paths (inside and on the host), base domain, label dialects, the restart command, and every expect: host with whether it is routed.',
+		responseType: 'ProxySelf',
+	},
+	{
+		method: 'GET',
+		path: '/api/backend-health',
+		description:
+			'Returns the readiness-probe snapshot: config generation, whether the prober is running, and per replica its pool, path, target origin, state (unknown, ready, down) and the age of its last check.',
+		responseType: 'BackendHealthSnapshot',
 	},
 	{
 		method: 'GET',
