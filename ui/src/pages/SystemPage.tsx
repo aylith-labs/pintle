@@ -20,11 +20,13 @@ const notReported = (
 function Section({
 	title,
 	count,
+	note,
 	wide,
 	children,
 }: {
 	title: string;
 	count?: number;
+	note?: string;
 	wide?: boolean;
 	children: ReactNode;
 }) {
@@ -33,6 +35,7 @@ function Section({
 			<header>
 				<h2>{title}</h2>
 				{count !== undefined && <span className="cnt">{count}</span>}
+				{note && <span className="note muted">{note}</span>}
 			</header>
 			<div className="in">{children}</div>
 		</section>
@@ -153,7 +156,7 @@ export function SystemPage({ topology, self, model }: PageProps) {
 				)}
 			</Section>
 
-			<Section title="Traffic path">
+			<Section title="Traffic path" note="ports as running now">
 				<div className="path">
 					<TrafficPath self={self} topology={topology} model={model} />
 				</div>

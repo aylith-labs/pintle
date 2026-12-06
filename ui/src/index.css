@@ -242,7 +242,8 @@ body {
 		border-color: var(--accent);
 		box-shadow: 0 0 0 1px var(--accent);
 	}
-	.input input {
+	.input input,
+	.input input:focus-visible {
 		border: 0;
 		outline: 0;
 		background: transparent;
@@ -1005,6 +1006,7 @@ body {
 	}
 	/* ---------- system ---------- */
 	.sys {
+		position: relative;
 		flex: 1;
 		min-height: 0;
 		overflow: auto;

@@ -174,6 +174,7 @@ export function RoutesPage({ model, self }: PageProps) {
 				view={view}
 				setView={setView}
 				shown={matches.length}
+				unknownShown={unroutedMatches}
 				narrow={narrow}
 				anyOpen={anyOpen}
 				onToggleAll={onToggleAll}
@@ -195,7 +196,7 @@ export function RoutesPage({ model, self }: PageProps) {
 				<div className="pt-notice" role="status">
 					<Icon name="info" size={14} />
 					<span>
-						No route for <b>{view.host}</b> right now.
+						No route for <b>{view.host.replace(/^(http|tcp|pass|expect):/, '').replace(/:\d+$/, '')}</b> right now.
 					</span>
 					<Button variant="ghost" style={{ height: 26 }} onClick={unselect}>
 						Clear selection

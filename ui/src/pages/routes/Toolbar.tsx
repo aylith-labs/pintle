@@ -25,6 +25,8 @@ type Props = {
 	setView: (patch: ViewPatch) => void;
 	/** Hosts the search and filters leave in the list. */
 	shown: number;
+	/** The unknown-hosts row is listed: it counts toward Problems but is not a host. */
+	unknownShown: boolean;
 	narrow: boolean;
 	anyOpen: boolean;
 	onToggleAll: () => void;
@@ -52,7 +54,7 @@ const STATUS_OPTIONS: [string, string][] = [
 ];
 const NO_FILTERS: ViewPatch = { src: '', kind: '', stf: '' };
 
-export function Toolbar({ model, view, setView, shown, narrow, anyOpen, onToggleAll, searchRef }: Props) {
+export function Toolbar({ model, view, setView, shown, unknownShown, narrow, anyOpen, onToggleAll, searchRef }: Props) {
 	const pills = filterPills(view);
 	const total = model.hosts.length;
 	const grouping = GROUPINGS[view.grp as Grouping] ?? GROUPINGS.none;
@@ -118,6 +120,7 @@ export function Toolbar({ model, view, setView, shown, narrow, anyOpen, onToggle
 				{shown === total
 					? `${total} ${total === 1 ? 'host' : 'hosts'}`
 					: `${shown} of ${total} ${total === 1 ? 'host' : 'hosts'}`}
+				{unknownShown && ' + unknown'}
 			</span>
 			<Popover
 				label="Group hosts by"
