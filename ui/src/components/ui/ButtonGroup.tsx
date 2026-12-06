@@ -1,4 +1,4 @@
-type Option<Value extends string> = { value: Value; label: string };
+type Option<Value extends string> = { value: Value; label: string; disabled?: boolean };
 
 type Props<Value extends string> = {
 	/** Accessible name of the group. */
@@ -18,6 +18,7 @@ export function ButtonGroup<Value extends string>({ label, options, value, onCha
 					key={option.value}
 					type="button"
 					aria-pressed={option.value === value}
+					disabled={option.disabled && option.value !== value}
 					onClick={() => onChange(option.value)}
 				>
 					{option.label}

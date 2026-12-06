@@ -24,7 +24,8 @@ import { GuidePage } from './pages/GuidePage';
 import { RequestsPage } from './pages/RequestsPage';
 import { RoutesPage } from './pages/RoutesPage';
 import { SystemPage } from './pages/SystemPage';
-import { buildHash, getView, TABS, type Tab, useTab } from './state';
+import { cleanView } from './sanitize';
+import { buildHash, getView, setView, TABS, type Tab, useTab, useView } from './state';
 import type { ProxySelf, ProxyStats, ProxyTopology } from './types';
 
 /** What the unreachable screen needs from earlier visits, kept in this browser. */
@@ -58,6 +59,11 @@ export function App() {
 	const self = useSelf();
 	const { theme, cycleTheme } = useTheme();
 	const [tab, go] = useTab();
+	const [view] = useView();
+	useEffect(() => {
+		const patch = cleanView(view);
+		if (Object.keys(patch).length) setView(patch);
+	}, [view]);
 
 	const model = useMemo(
 		() => (topology.data ? buildModel(topology.data, stats.data, self.data) : null),
@@ -238,7 +244,7 @@ function StatusChips({
 				]}
 				extra={<div className="tipnote">Click for the System tab.</div>}
 				trigger={
-					<Chip className="wide-only" icon="runtime" onClick={onSystem}>
+					<Chip className="wide-only mid-hide" icon="runtime" onClick={onSystem}>
 						<b>{mode}</b>
 					</Chip>
 				}
@@ -252,7 +258,7 @@ function StatusChips({
 					selfStale && ['As of', self.lastOkAt ? abs(self.lastOkAt) : 'never read'],
 				]}
 				trigger={
-					<button type="button" className="chip wide-only">
+					<button type="button" className="chip wide-only mid-hide">
 						Up <b className="num">{dur(uptime)}</b>
 					</button>
 				}

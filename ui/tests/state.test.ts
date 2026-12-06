@@ -40,3 +40,11 @@ test("a tab's hash carries only that tab's keys, so a shared link holds no other
 	expect(buildHash('requests', view)).toBe('#/requests?rq=%2Fapi&fail=1');
 	expect(buildHash('routes', view)).toBe('#/routes?prob=1&host=app.example.test');
 });
+
+test('values no control can produce fall back to what a control would show', async () => {
+	const { cleanView } = await import('../src/sanitize');
+	const { DEF } = await import('../src/state');
+	const view = { ...DEF, grp: 'nope', dur: '-5', range: '99d', scls: '9xx,4xx', cols: 'nothing', rcols: 'path,when' };
+	expect(cleanView(view)).toEqual({ grp: 'source', dur: '', range: '', scls: '4xx', cols: DEF.cols, rcols: 'host,path,when' });
+	expect(cleanView({ ...DEF })).toEqual({});
+});

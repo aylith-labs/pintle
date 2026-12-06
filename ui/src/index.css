@@ -330,8 +330,12 @@ body {
 		color: var(--accent);
 		box-shadow: inset 0 0 0 1px var(--accent-line);
 	}
-	.seg button:not([aria-pressed="true"]):hover {
+	.seg button:not([aria-pressed="true"]):not(:disabled):hover {
 		background: var(--sunk);
+	}
+	.seg button:disabled {
+		color: var(--faint);
+		cursor: default;
 	}
 	.pill {
 		height: 24px;
@@ -650,6 +654,29 @@ body {
 		}
 	}
 	/* Below 1440px an empty details pane would cost the list the room its columns need: it opens on selection. */
+	/* 761–1023px: details slide over the list instead of squeezing it; runtime and uptime chips live on System. */
+	@container pt (min-width: 761px) and (max-width: 1023px) {
+		.pt-status .mid-hide {
+			display: none;
+		}
+		.pt-split {
+			position: relative;
+		}
+		.pt-split > .pt-splitter {
+			display: none;
+		}
+		.pt-detail {
+			position: absolute;
+			top: 0;
+			right: 0;
+			bottom: 0;
+			width: min(440px, 62cqw);
+			max-width: none;
+			z-index: 20;
+			box-shadow: -8px 0 24px rgb(0 0 0 / 0.18);
+			border-left: 1px solid var(--line);
+		}
+	}
 	@container pt (max-width: 1439px) {
 		.pt-detail.is-empty,
 		.pt-splitter:has(+ .pt-detail.is-empty) {
@@ -1508,7 +1535,11 @@ body {
 			flex: none;
 		}
 		.pt-status .w {
-			display: none;
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			overflow: hidden;
+			clip: rect(0 0 0 0);
 		}
 		.pt-t td.host .trunc {
 			max-width: 40cqw;

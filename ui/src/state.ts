@@ -196,8 +196,10 @@ const getSnapshot = () => snapshot;
 export function setView(patch: ViewPatch | ((view: View) => ViewPatch), options: { push?: boolean } = {}) {
 	const resolved = typeof patch === 'function' ? patch(snapshot.view) : patch;
 	const view = { ...snapshot.view, ...resolved };
+	// Opening details is a page of its own: Back closes them rather than leaving the app.
+	const opens = (!snapshot.view.host && !!view.host) || (!snapshot.view.req && !!view.req);
 	writeStorage(view);
-	writeHistory(buildHash(snapshot.tab, view), !!options.push);
+	writeHistory(buildHash(snapshot.tab, view), !!options.push || opens);
 	publish({ tab: snapshot.tab, view });
 }
 
