@@ -117,18 +117,22 @@ export function Toolbar({
 				activeCount={pills.length}
 				unknownPresent={unknownPresent}
 			/>
-			<FilterPills
-				pills={pills}
-				onRemove={(key) => {
-					const [field, value] = key.split(':') as [FilterField, string];
-					setView({
-						[field]: splitList(view[field])
-							.filter((item) => item !== value)
-							.join(','),
-					});
-				}}
-				onClearAll={() => setView(NO_FILTERS)}
-			/>
+			{pills.length > 0 && (
+				<div className="pt-pill-row">
+					<FilterPills
+						pills={pills}
+						onRemove={(key) => {
+							const [field, value] = key.split(':') as [FilterField, string];
+							setView({
+								[field]: splitList(view[field])
+									.filter((item) => item !== value)
+									.join(','),
+							});
+						}}
+						onClearAll={() => setView(NO_FILTERS)}
+					/>
+				</div>
+			)}
 			<span className="sp" />
 			<span className={`count${narrowed ? ' is-narrowed' : ''}`} aria-live="polite">
 				{shown === total

@@ -278,8 +278,8 @@ body {
 		justify-content: center;
 		box-sizing: border-box;
 	}
-	/* The key hint and the clear button share the slot at the right edge: the hint shows only on an
-	   empty, unfocused input; the clear button only when there is text. */
+	/* The key hint and the clear button sit at the right edge: the hint whenever the input is not
+	   focused, the clear button only when there is text (the hint to its left). */
 	.input .clear {
 		display: none;
 		border: 0;
@@ -554,20 +554,34 @@ body {
 		border-bottom: 1px solid var(--line);
 		flex-wrap: wrap;
 	}
+	/* Wrapping is decided on the flex basis: the search gives up width before any button wraps. */
 	.pt-tool .search {
-		width: 300px;
-		flex: 0 1 300px;
+		flex: 0 1 clamp(200px, 100cqw - 760px, 300px);
 		min-width: 160px;
 	}
 	.pt-tool .sp {
 		flex: 1;
 	}
 	.pt-tool .count {
+		white-space: nowrap;
 		font-size: 12px;
 		color: var(--muted);
 		min-width: 118px;
 		text-align: right;
 		font-variant-numeric: tabular-nums;
+	}
+	/* Filter pills: their own line under the toolbar, starting at the left, so no button is pushed down. */
+	.pt-tool .pt-pill-row {
+		order: 10;
+		flex: 1 1 100%;
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 6px;
+		min-width: 0;
+	}
+	.pt-tool .pt-pill-row .pill {
+		max-width: 100%;
 	}
 	.pt-pills {
 		display: contents;
@@ -662,10 +676,15 @@ body {
 		.pt-tool .lbl-mid {
 			display: none;
 		}
-		/* Wrapping is decided on the flex basis, not the shrunk width: a 160px basis lets the line fit first. */
 		.pt-tool .search {
-			flex: 1 1 160px;
-			max-width: 300px;
+			flex: 0 1 220px;
+		}
+		/* A narrowed list's count ("12 of 1,000") is longer: it takes its own line under the buttons. */
+		.pt-tool .count.is-narrowed {
+			order: 11;
+			flex: 1 1 100%;
+			min-width: 0;
+			text-align: left;
 		}
 		.pt-split {
 			position: relative;

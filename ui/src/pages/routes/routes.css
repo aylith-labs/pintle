@@ -22,10 +22,17 @@
 .pt-tool [data-pop="group"] {
 	min-width: 170px;
 }
-/* 761–1023 px: Group gives up width so the toolbar fits one line. */
+/* 761–1023 px: Group gives up width and the count leaves the line (the tab badge has the total); while a
+   search or filter narrows the list it shows as its own line under the buttons, as on phones. */
 @container pt (min-width: 761px) and (max-width: 1023px) {
 	.rt-tool [data-pop="group"] {
 		min-width: 118px;
+	}
+	.rt-tool .count {
+		display: none;
+	}
+	.rt-tool .count.is-narrowed {
+		display: block;
 	}
 }
 @container pt (min-width: 1024px) and (max-width: 1180px) {

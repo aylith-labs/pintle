@@ -287,13 +287,13 @@ export function RequestsPage({ model }: PageProps) {
 					onClear={clearFilters}
 				/>
 				{pills.length > 0 && (
-					<div className="rq-pills">
+					<div className="pt-pill-row">
 						<FilterPills pills={pills} onRemove={removePill} onClearAll={clearFilters} />
 					</div>
 				)}
 				<span className="sp" />
 				<HoverCard
-					className="count"
+					className={`count${filtered ? ' is-narrowed' : ''}`}
 					title="Kept requests"
 					rows={[
 						['Buffer', `the newest ${fmtN(REQUEST_BUFFER)} requests`],

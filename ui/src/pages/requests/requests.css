@@ -53,6 +53,21 @@
 		overflow: hidden;
 		clip: rect(0 0 0 0);
 	}
+	/* A narrowed list's count is news: it shows as its own line under the buttons, as on Routes. */
+	.pt-tool .count.hc-trigger.is-narrowed {
+		position: static;
+		width: auto;
+		height: auto;
+		overflow: visible;
+		clip: auto;
+		order: 11;
+		flex: 1 1 100%;
+	}
+}
+@container pt (max-width: 1023px) {
+	.pt-tool .count.hc-trigger.is-narrowed {
+		justify-content: flex-start;
+	}
 }
 
 /* ---------- adversarial-review fixes (Requests only; every rule is scoped to an rq- class) ---------- */
@@ -139,19 +154,6 @@
 }
 .rq-skel .rq-row > div.r {
 	align-items: flex-end;
-}
-/* Filter pills: their own line under the toolbar, starting at the left; Columns stays on line one. */
-.rq-tool .rq-pills {
-	order: 10;
-	flex: 1 1 100%;
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: 6px;
-	min-width: 0;
-}
-.rq-tool .rq-pills .pill {
-	max-width: 100%;
 }
 /* The Filters button hugs its label; the spacer after it absorbs the count badge. */
 .rq-tool [data-pop="rfilters"] {
