@@ -5,11 +5,17 @@ import {
 	assignIds,
 	bufferSpanSec,
 	curlOf,
+	EARLY,
+	failureParts,
+	failuresTip,
 	filterPills,
+	filterRequests,
 	gridMinWidth,
+	idleWindows,
 	methodOptions,
 	ROW_H,
 	spanText,
+	statusCounts,
 	visibleColumns,
 } from '../src/pages/requests/logic';
 import type { ProxyRequest } from '../src/types';
@@ -92,4 +98,51 @@ test('a failure is 400 and up except 499, or any aborted request', () => {
 	expect(isFailure({ status: 499 })).toBe(false);
 	expect(isFailure({ status: 200, aborted: true })).toBe(true);
 	expect(isFailure({ status: 302 })).toBe(false);
+});
+
+const NO_FILTERS = { rq: '', fail: 0, meth: '', scls: '', dur: '', range: '' };
+
+test('Failures adds up against Filters › Status: 400 and up (not 499) plus the rest that ended early', () => {
+	const kept = [
+		request({ status: 200 }),
+		request({ status: 404 }),
+		request({ status: 502, aborted: true }), // counted once, under its status
+		request({ status: 200, aborted: true }), // a stream the page closed
+		request({ status: 499 }), // client closed: not a failure
+		request({ status: 499, aborted: true }), // ended early: a failure, as the backend counts it
+	];
+	const parts = failureParts(kept);
+	expect(parts).toEqual({ total: 4, byStatus: 2, earlyOnly: 2 });
+	expect(parts.total).toBe(kept.filter((one) => isFailure(one)).length);
+	const counts = statusCounts(kept);
+	expect(counts[EARLY]).toBe(3);
+	expect(counts['2xx']).toBe(2);
+	expect(failuresTip(parts, String)).toContain('Counts 2 answered 400 or higher (not 499, client closed) and 2 more');
+});
+
+test('the Ended early option matches aborted requests of any status, OR-ed with the status classes', () => {
+	const ok = request({ status: 200, path: '/ok' });
+	const stream = request({ status: 200, path: '/events', aborted: true });
+	const missing = request({ status: 404, path: '/missing' });
+	const kept = [ok, stream, missing];
+	expect(filterRequests(kept, { ...NO_FILTERS, scls: EARLY }, 2_000)).toEqual([stream]);
+	expect(filterRequests(kept, { ...NO_FILTERS, scls: `4xx,${EARLY}` }, 2_000)).toEqual([stream, missing]);
+	expect(filterRequests(kept, { ...NO_FILTERS, scls: '2xx' }, 2_000)).toEqual([ok, stream]);
+	expect(filterRequests(kept, NO_FILTERS, 2_000)).toEqual(kept);
+	expect(filterPills({ meth: '', scls: EARLY, dur: '', range: '' })).toEqual([
+		{ key: `scls:${EARLY}`, label: 'Ended early' },
+	]);
+});
+
+test('a time window is idle only when it reaches past the oldest kept request, measured from now', () => {
+	const now = 10 * 60_000;
+	// 30 s of traffic that ended just now: every window would show it all.
+	const recent = [request({ timestamp: now - 30_000 }), request({ timestamp: now })];
+	expect(idleWindows(recent, now)).toEqual(['1m', '5m', '15m', '1h']);
+	// The same 30 s of traffic, but four minutes ago: 1 min would hide it all, so it is not idle.
+	const quiet = [request({ timestamp: now - 270_000 }), request({ timestamp: now - 240_000 })];
+	expect(idleWindows(quiet, now)).toEqual(['5m', '15m', '1h']);
+	// Two hours back: every window narrows the list.
+	expect(idleWindows([request({ timestamp: now - 7_200_000 }), request({ timestamp: now })], now)).toEqual([]);
+	expect(idleWindows([], now)).toEqual([]);
 });

@@ -31,7 +31,7 @@ export function CopyButton({ text, label = 'Copy', ...rest }: Props) {
 				<span aria-hidden={copied} className={copied ? 'off' : undefined}>
 					{label}
 				</span>
-				<span aria-hidden={!copied} className={copied ? undefined : 'off'}>
+				<span aria-hidden="true" className={copied ? undefined : 'off'}>
 					Copied
 				</span>
 			</span>

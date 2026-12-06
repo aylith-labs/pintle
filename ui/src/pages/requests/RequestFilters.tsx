@@ -4,16 +4,7 @@ import { Popover } from '../../components/ui/Popover';
 import { fmtN } from '../../format';
 import { splitList } from '../../model';
 import type { View } from '../../state';
-import {
-	CLASS_LABEL,
-	CLASSES,
-	DURATION_OPTIONS,
-	joinWords,
-	RANGE_OPTIONS,
-	RANGE_SEC,
-	RARE_CLASSES,
-	spanText,
-} from './logic';
+import { CLASS_LABEL, CLASSES, DURATION_OPTIONS, joinWords, RANGE_OPTIONS, RARE_CLASSES, spanText } from './logic';
 
 type Props = {
 	view: Pick<View, 'meth' | 'scls' | 'dur' | 'range'>;
@@ -22,8 +13,10 @@ type Props = {
 	methodCounts: Record<string, number>;
 	classCounts: Record<string, number>;
 	active: number;
-	/** Seconds of traffic the kept requests cover; 0 when there are too few to say. */
-	span: number;
+	/** Seconds from the oldest kept request to now (the moment the list is frozen at). */
+	reach: number;
+	/** "Received in the last" windows that reach past the oldest kept request, so would change nothing. */
+	idle: string[];
 	onToggle: (key: 'meth' | 'scls', value: string) => void;
 	onSet: (patch: Partial<Pick<View, 'dur' | 'range'>>) => void;
 	onClear: () => void;
@@ -36,7 +29,8 @@ export function RequestFilters({
 	methodCounts,
 	classCounts,
 	active,
-	span,
+	reach,
+	idle,
 	onToggle,
 	onSet,
 	onClear,
@@ -46,8 +40,11 @@ export function RequestFilters({
 	const classes = CLASSES.filter(
 		(cls) => !RARE_CLASSES.includes(cls) || (classCounts[cls] ?? 0) > 0 || chosenClasses.includes(cls),
 	);
-	// A window longer than the kept traffic shows every kept request: say so rather than offer a no-op.
-	const longer = span > 0 ? RANGE_OPTIONS.filter((o) => o.value && RANGE_SEC[o.value] > span).map((o) => o.label) : [];
+	// A window reaching past the oldest kept request shows all of them: it is disabled, and the note says why.
+	const rangeOptions = RANGE_OPTIONS.map((option) => ({ ...option, disabled: idle.includes(option.value) }));
+	const idleLabels = RANGE_OPTIONS.filter((option) => idle.includes(option.value)).map((option) => option.label);
+	// An option whose count is 0 can only empty the list: it stays in place, disabled, unless it is already chosen.
+	const off = (count: number | undefined, chosen: boolean) => !count && !chosen;
 	return (
 		<Popover
 			label="Request filters"
@@ -60,21 +57,29 @@ export function RequestFilters({
 			)}
 		>
 			<h4>Method</h4>
-			{methods.map((method) => (
-				<label className="opt" key={method}>
-					<input type="checkbox" checked={chosenMethods.includes(method)} onChange={() => onToggle('meth', method)} />{' '}
-					{method}
-					<span className="cnt">{fmtN(methodCounts[method] ?? 0)}</span>
-				</label>
-			))}
+			{methods.map((method) => {
+				const chosen = chosenMethods.includes(method);
+				const disabled = off(methodCounts[method], chosen);
+				return (
+					<label className={`opt${disabled ? ' rq-off' : ''}`} key={method}>
+						<input type="checkbox" checked={chosen} disabled={disabled} onChange={() => onToggle('meth', method)} />{' '}
+						{method}
+						<span className="cnt">{fmtN(methodCounts[method] ?? 0)}</span>
+					</label>
+				);
+			})}
 			<h4>Status</h4>
-			{classes.map((cls) => (
-				<label className="opt" key={cls}>
-					<input type="checkbox" checked={chosenClasses.includes(cls)} onChange={() => onToggle('scls', cls)} />{' '}
-					{CLASS_LABEL[cls] ?? cls}
-					<span className="cnt">{fmtN(classCounts[cls] ?? 0)}</span>
-				</label>
-			))}
+			{classes.map((cls) => {
+				const chosen = chosenClasses.includes(cls);
+				const disabled = off(classCounts[cls], chosen);
+				return (
+					<label className={`opt${disabled ? ' rq-off' : ''}`} key={cls}>
+						<input type="checkbox" checked={chosen} disabled={disabled} onChange={() => onToggle('scls', cls)} />{' '}
+						{CLASS_LABEL[cls] ?? cls}
+						<span className="cnt">{fmtN(classCounts[cls] ?? 0)}</span>
+					</label>
+				);
+			})}
 			<h4>Duration</h4>
 			<ButtonGroup
 				label="Duration"
@@ -87,15 +92,16 @@ export function RequestFilters({
 			<ButtonGroup
 				label="Received in the last"
 				className="rq-seg"
-				options={RANGE_OPTIONS}
+				options={rangeOptions}
 				value={view.range}
 				onChange={(range) => onSet({ range })}
 			/>
-			{longer.length > 0 && (
+			{idleLabels.length > 0 && (
 				<p className="why rq-why">
-					The kept requests cover {spanText(span)}, so{' '}
-					{longer.length === RANGE_OPTIONS.length - 1 ? 'every window here' : `a window of ${joinWords(longer, 'or')}`}{' '}
-					shows all of them.
+					The kept requests go back {spanText(Math.round(reach))}:{' '}
+					{idleLabels.length === RANGE_OPTIONS.length - 1
+						? 'every window here would show all of them, so they are off.'
+						: `a window of ${joinWords(idleLabels, 'or')} would show all of them, so ${idleLabels.length === 1 ? 'it is' : 'those are'} off.`}
 				</p>
 			)}
 			<div className="foot">

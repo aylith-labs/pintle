@@ -24,14 +24,14 @@ export function statusRows(host: ModelHost, now: number): HoverRow[] {
 	const rule = STATUS_RULES[host.status];
 	if (stats && rule) {
 		// The lede already states the counts and the last request; the grid adds the rule and its exception.
-		rows.push(['Rule', rule], ['Not counted', '499 client-closed']);
+		rows.push(['Rule', rule], ['Not counted', '499, closed by the client']);
 	} else if (stats) {
 		rows.push(
 			[
 				'Errors since start',
 				`${fmtN(stats.errorCount)} of ${fmtN(stats.totalRequests)}${host.rate === null ? '' : ` (${pct(host.rate)})`}`,
 			],
-			['Not counted', '499 client-closed'],
+			['Not counted', '499, closed by the client'],
 			['Last request', ago(stats.lastRequestAt, now)],
 		);
 	} else if (host.kind === 'tcp') rows.push(['Traffic', 'pintle keeps no per-connection figures for TCP']);

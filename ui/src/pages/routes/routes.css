@@ -26,7 +26,18 @@
 .pt-tool [data-pop="group"] {
 	min-width: 170px;
 }
-@container pt (min-width: 761px) and (max-width: 1180px) {
+/* 761–1023 px: the Routes toolbar fits one line. A search basis of 160 px lets the line fit before it wraps
+   (wrapping is decided on the basis, not the shrunk width); it grows back into the free space. */
+@container pt (min-width: 761px) and (max-width: 1023px) {
+	.rt-tool .search {
+		flex: 1 1 160px;
+		max-width: 300px;
+	}
+	.rt-tool [data-pop="group"] {
+		min-width: 118px;
+	}
+}
+@container pt (min-width: 1024px) and (max-width: 1180px) {
 	.pt-tool [data-pop="group"] .lbl {
 		display: inline;
 	}
@@ -67,6 +78,13 @@
 .dt-sec .mini code {
 	overflow-wrap: anywhere;
 }
+/* Paths and targets break only where RouteTable's <wbr> marks allow (after a slash, before a port), never inside "/api". */
+.dt-sec .mini.rt-paths code {
+	overflow-wrap: break-word;
+}
+.dt-sec .mini td.when {
+	white-space: nowrap;
+}
 /* On touch a tap on a row's status selects the row; the details pane carries the same facts. */
 @media (pointer: coarse) {
 	.pt-t tr.row .st.hc-trigger {
@@ -88,6 +106,22 @@
 	.pt-t td.host .trunc {
 		max-width: none;
 	}
+	/* A search or filter is active: the result count is news, so it shows as its own line under the buttons. */
+	.pt-tool .count.is-narrowed {
+		position: static;
+		width: auto;
+		height: auto;
+		overflow: visible;
+		clip: auto;
+		white-space: normal;
+		order: 1;
+		flex: 1 1 100%;
+		text-align: left;
+	}
+}
+/* A long search echoed in the empty state wraps instead of widening the list. */
+.rt-empty .pt-empty p {
+	overflow-wrap: anywhere;
 }
 
 /* Fixed layout: every column keeps its width whatever rows are showing; the spacer column takes the slack. */
@@ -151,13 +185,14 @@
 		display: none;
 	}
 }
-/* Wide screens: longer names show in full; the spacer keeps a row's parts a glance apart. */
+/* Wide screens: Host and Target grow to their longest text while the list has room (RouteTable measures
+   it into the variables), so nothing is cut beside free space and Errors stays right after its data. */
 @container pt (min-width: 1800px) {
 	.pt-t.pt-t-fixed .c-host {
-		width: 380px;
+		width: var(--rt-host-w, 380px);
 	}
 	.pt-t.pt-t-fixed .c-target {
-		width: 340px;
+		width: var(--rt-target-w, 340px);
 	}
 }
 /* Phones: Host takes the slack; the figure column is just wide enough for "100.0%" or "12 requests". */

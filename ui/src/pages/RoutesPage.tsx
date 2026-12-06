@@ -18,13 +18,13 @@ import {
 } from '../model';
 import { getView, useView } from '../state';
 import { HostDetail, UnroutedDetail } from './routes/HostDetail';
+import { echo, unknownRowMatches } from './routes/helpers';
 import { RouteTable } from './routes/RouteTable';
 import { Toolbar } from './routes/Toolbar';
 import type { PageProps } from './types';
 import './routes/routes.css';
 
 const NO_FILTERS = { q: '', prob: 0, src: '', kind: '', stf: '' };
-const UNROUTED_WORDS = ['unrouted', 'requests for unknown hosts'];
 
 export function RoutesPage({ model, self }: PageProps) {
 	const [view, setView] = useView();
@@ -42,9 +42,7 @@ export function RoutesPage({ model, self }: PageProps) {
 	const activeFilters = splitList(view.src).length + splitList(view.kind).length + splitList(view.stf).length;
 
 	const unrouted = model.unrouted?.totalRequests ? model.unrouted : undefined;
-	const query = view.q.toLowerCase();
-	const unroutedMatches =
-		!!unrouted && !activeFilters && (!query || UNROUTED_WORDS.some((word) => word.includes(query)));
+	const unroutedMatches = unknownRowMatches(!!unrouted, view);
 	const selectedUnrouted = view.host === UNROUTED;
 	const selectedHost: ModelHost | undefined = selectedUnrouted
 		? undefined
@@ -196,6 +194,7 @@ export function RoutesPage({ model, self }: PageProps) {
 				setView={setView}
 				shown={matches.length}
 				unknownShown={unroutedMatches}
+				unknownPresent={!!unrouted}
 				narrow={narrow}
 				anyOpen={anyOpen}
 				groupCount={groupCount}
@@ -286,7 +285,7 @@ function NoHosts({
 			</EmptyState>
 		);
 	const causes = [
-		view.q && `your search “${view.q}”`,
+		view.q && `your search “${echo(view.q)}”`,
 		view.prob ? 'the Problems only switch' : '',
 		activeFilters && `${activeFilters} filter${activeFilters > 1 ? 's' : ''}`,
 	].filter((cause): cause is string => !!cause);
@@ -294,17 +293,21 @@ function NoHosts({
 	const plural = causes.length > 1 || activeFilters > 1;
 	const sentence = `${subject.charAt(0).toUpperCase()}${subject.slice(1)} ${plural ? 'hide' : 'hides'} all ${total} ${total === 1 ? 'host' : 'hosts'}.`;
 	return (
-		<EmptyState
-			title="No hosts match"
-			actions={
-				<>
-					{view.q && <Button onClick={() => setView({ q: '' })}>Clear search</Button>}
-					{view.prob ? <Button onClick={() => setView({ prob: 0 })}>Show all hosts</Button> : null}
-					{activeFilters > 0 && <Button onClick={() => setView({ src: '', kind: '', stf: '' })}>Clear filters</Button>}
-				</>
-			}
-		>
-			{sentence}
-		</EmptyState>
+		<div className="rt-empty">
+			<EmptyState
+				title="No hosts match"
+				actions={
+					<>
+						{view.q && <Button onClick={() => setView({ q: '' })}>Clear search</Button>}
+						{view.prob ? <Button onClick={() => setView({ prob: 0 })}>Show all hosts</Button> : null}
+						{activeFilters > 0 && (
+							<Button onClick={() => setView({ src: '', kind: '', stf: '' })}>Clear filters</Button>
+						)}
+					</>
+				}
+			>
+				{sentence}
+			</EmptyState>
+		</div>
 	);
 }

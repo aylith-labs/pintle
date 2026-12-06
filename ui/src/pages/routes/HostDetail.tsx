@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import { Button, IconButton } from '../../components/ui/Button';
 import { Callout } from '../../components/ui/Callout';
 import { CopyButton } from '../../components/ui/CopyButton';
@@ -48,7 +48,10 @@ export function HostDetail({ host, self, now, onBack }: Props) {
 							Open site
 						</a>
 					)}
-					<CopyButton text={checkCommand(host)} label={host.kind === 'tcp' ? 'Copy TLS check' : 'Copy curl check'} />
+					<CopyButton
+						text={checkCommand(host)}
+						label={host.kind === 'tcp' ? 'Copy TLS test command' : 'Copy test command'}
+					/>
 					{host.kind === 'http' && (
 						<Button onClick={() => navigate('requests', { rq: host.host })}>Show its requests</Button>
 					)}
@@ -129,7 +132,8 @@ function routeRows(host: ModelHost, self: ProxySelf | null): KvRow[] {
 				'Errors',
 				<>
 					{fmtN(stats.errorCount)}
-					{host.rate !== null && ` (${pct(host.rate)})`} <span className="faint">excludes 499</span>
+					{host.rate !== null && ` (${pct(host.rate)})`}{' '}
+					<span className="faint">not counting 499, closed by the client</span>
 				</>,
 				'num',
 			],
@@ -162,6 +166,22 @@ function routeRows(host: ModelHost, self: ProxySelf | null): KvRow[] {
 	return rows;
 }
 
+/** A path or URL with break chances after each slash and before a port, so a narrow pane never splits "/api". */
+function breakable(text: string): ReactNode {
+	const parts = text.split(/(?<=[^/]\/|\/\/)(?!\/)|(?=:\d+)/);
+	let offset = 0;
+	return parts.map((part) => {
+		const at = offset;
+		offset += part.length;
+		return (
+			<Fragment key={at}>
+				{at > 0 && <wbr />}
+				{part}
+			</Fragment>
+		);
+	});
+}
+
 function PathsSection({ host }: { host: ModelHost }) {
 	const pool = isPool(host.paths);
 	const probed = host.probes.map((probe) => probe.lastCheckAgeMs).filter((age): age is number => age !== null);
@@ -178,7 +198,7 @@ function PathsSection({ host }: { host: ModelHost }) {
 					</span>
 				)}
 			</h3>
-			<table className="mini">
+			<table className="mini rt-paths">
 				<thead>
 					<tr>
 						<th>Path</th>
@@ -197,11 +217,11 @@ function PathsSection({ host }: { host: ModelHost }) {
 							// biome-ignore lint/suspicious/noArrayIndexKey: several routes may share a path and a target
 							<tr key={index}>
 								<td>
-									<code>{path.path}</code>
+									<code>{breakable(path.path)}</code>
 									{path.strip && <span className="faint"> strip</span>}
 								</td>
 								<td className="wrap">
-									<code>{pool && withProbes ? path.target.replace(/^https?:\/\//, '') : path.target}</code>
+									<code>{breakable(pool && withProbes ? path.target.replace(/^https?:\/\//, '') : path.target)}</code>
 									{path.container && (
 										<>
 											<br />
@@ -266,7 +286,7 @@ function LatestRequests({ host, now }: { host: string; now: number }) {
 							<tr
 								key={`${request.timestamp}|${request.method}|${request.path}|${request.status}|${request.durationMs}`}
 							>
-								<td>
+								<td className="when">
 									<Tip text={abs(request.timestamp)}>
 										<span>{ago(request.timestamp, now)}</span>
 									</Tip>

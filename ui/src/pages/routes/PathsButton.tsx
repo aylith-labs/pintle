@@ -4,7 +4,7 @@ import type { ModelHost } from '../../model';
 import { nounFor } from './helpers';
 
 /** "3 replicas" / "2 paths": opens every path, target and container of the host. */
-export function PathsButton({ host }: { host: ModelHost }) {
+export function PathsButton({ host, tabbable = true }: { host: ModelHost; tabbable?: boolean }) {
 	const noun = nounFor(host.paths);
 	const heading = `${host.host}: ${host.paths.length} ${noun}`;
 	return (
@@ -14,6 +14,7 @@ export function PathsButton({ host }: { host: ModelHost }) {
 				<button
 					type="button"
 					className="paths"
+					tabIndex={tabbable ? 0 : -1}
 					{...rest}
 					onClick={(event) => {
 						event.stopPropagation();

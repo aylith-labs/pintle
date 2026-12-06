@@ -1,4 +1,4 @@
-import { type RequestColumn, requestClass, requestId, splitList } from '../../model';
+import { isFailure, RANGE_MS, type RequestColumn, reqFiltered, requestClass, requestId, splitList } from '../../model';
 import type { View } from '../../state';
 import type { ProxyRequest } from '../../types';
 
@@ -9,11 +9,12 @@ export const STACK_ROW_H = 46;
 /**
  * Grid track, the narrowest it may get and the widest it is worth (px), per column. The grid stops
  * growing at the sum of the widest, so on a wide screen a row's numbers stay beside its text instead
- * of a screen away; the rest of the list is left empty.
+ * of a screen away. Path, the text most often cut, is worth the most: with the default columns the
+ * grid reaches ~1,700 px, which fills the list beside the details pane on a capped wide screen.
  */
 const TRACK: Record<RequestColumn, { css: string; min: number; max: number }> = {
 	host: { css: 'minmax(128px,1.1fr)', min: 128, max: 360 },
-	path: { css: 'minmax(160px,2fr)', min: 160, max: 720 },
+	path: { css: 'minmax(160px,2fr)', min: 160, max: 1040 },
 	status: { css: '76px', min: 76, max: 76 },
 	ms: { css: '130px', min: 130, max: 130 },
 	when: { css: '96px', min: 96, max: 96 },
@@ -70,7 +71,13 @@ export function curlOf(request: Pick<ProxyRequest, 'method' | 'hostname' | 'path
 export type FilterKey = 'meth' | 'scls' | 'dur' | 'range';
 export type Pill = { key: string; label: string };
 
-export const CLASS_LABEL: Record<string, string> = { '499': 'Client closed (499)', '0xx': 'No status' };
+/** Not a status class: a request whose response ended early, whatever its status. Filters › Status offers it. */
+export const EARLY = 'early';
+export const CLASS_LABEL: Record<string, string> = {
+	'499': 'Client closed (499)',
+	'0xx': 'No status',
+	[EARLY]: 'Ended early',
+};
 
 /** A pill reads exactly as the option that set it. */
 export const DURATION_OPTIONS = [
@@ -89,9 +96,12 @@ export const RANGE_OPTIONS = [
 ];
 const DURATION_LABEL: Record<string, string> = Object.fromEntries(DURATION_OPTIONS.map((o) => [o.value, o.label]));
 const RANGE_LABEL: Record<string, string> = Object.fromEntries(RANGE_OPTIONS.map((o) => [o.value, `Last ${o.label}`]));
-/** Status classes in filter order. `1xx` and `0xx` (no status) are offered only when present or chosen. */
-export const CLASSES = ['1xx', '2xx', '3xx', '4xx', '499', '5xx', '0xx'];
-export const RARE_CLASSES = ['1xx', '0xx'];
+/**
+ * Status options in filter order. `1xx`, `0xx` (no status) and Ended early are offered only when
+ * present or chosen. Ended early overlaps the classes: an ended-early 200 is also a 2xx.
+ */
+export const CLASSES = ['1xx', '2xx', '3xx', '4xx', '499', '5xx', '0xx', EARLY];
+export const RARE_CLASSES = ['1xx', '0xx', EARLY];
 const STANDARD_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
 
 /** One removable pill per active filter; the key is `<filter>:<value>`. */
@@ -121,6 +131,71 @@ export function countBy(requests: ProxyRequest[], by: (request: ProxyRequest) =>
 	return counts;
 }
 export const classOf = (request: ProxyRequest) => requestClass(request.status);
+
+/** Count per Status option: each status class, plus Ended early. */
+export function statusCounts(requests: ProxyRequest[]): Record<string, number> {
+	const counts = countBy(requests, classOf);
+	counts[EARLY] = requests.filter((request) => request.aborted).length;
+	return counts;
+}
+
+/** The list after search and filters. Status options are OR'd, and Ended early matches on `aborted`. */
+export function filterRequests(
+	requests: ProxyRequest[],
+	view: Pick<View, 'rq' | 'fail' | 'meth' | 'scls' | 'dur' | 'range'>,
+	now: number,
+): ProxyRequest[] {
+	const chosen = splitList(view.scls);
+	const rest = reqFiltered(requests, { ...view, scls: '' }, now);
+	if (!chosen.length) return rest;
+	return rest.filter((request) => chosen.includes(classOf(request)) || (chosen.includes(EARLY) && !!request.aborted));
+}
+
+/**
+ * What the Failures count is made of, so it adds up against Filters › Status. `byStatus`: answered 400
+ * or higher, 499 aside. `earlyOnly`: ended early with any other status. Same rule as the backend's
+ * error count, so it agrees with the Errors column on Routes.
+ */
+export function failureParts(requests: ProxyRequest[]): { total: number; byStatus: number; earlyOnly: number } {
+	let byStatus = 0;
+	let earlyOnly = 0;
+	for (const request of requests) {
+		if (!isFailure(request)) continue;
+		if (request.status >= 400 && request.status !== 499) byStatus++;
+		else earlyOnly++;
+	}
+	return { total: byStatus + earlyOnly, byStatus, earlyOnly };
+}
+
+/** The Failures button's tip: exactly what is counted, in numbers that match the Status options. */
+export function failuresTip(parts: { byStatus: number; earlyOnly: number }, format: (value: number) => string): string {
+	return (
+		`Counts ${format(parts.byStatus)} answered 400 or higher (not 499, client closed) and ${format(parts.earlyOnly)} more ` +
+		'that ended early; each has an option under Filters › Status. A stream such as server-sent events also ends early ' +
+		'when its page closes it: pintle does not record which side closed it.'
+	);
+}
+
+/** Milliseconds from the oldest kept request back from `now`; 0 with none kept. */
+export function keptReachMs(requests: ProxyRequest[], now: number): number {
+	if (!requests.length) return 0;
+	let low = Number.POSITIVE_INFINITY;
+	for (const { timestamp } of requests) if (timestamp < low) low = timestamp;
+	return Math.max(0, now - low);
+}
+
+/**
+ * "Received in the last" windows that would show every kept request (they reach back past the
+ * oldest), so choosing one changes nothing. Measured from `now`, as the filter is, not from the
+ * newest request: after a quiet spell a short window can still hide everything.
+ */
+export function idleWindows(requests: ProxyRequest[], now: number): string[] {
+	if (!requests.length) return [];
+	const reach = keptReachMs(requests, now);
+	return RANGE_OPTIONS.filter((option) => option.value && RANGE_MS[option.value] >= reach).map(
+		(option) => option.value,
+	);
+}
 
 /** Seconds between the oldest and newest kept request. */
 export function bufferSpanSec(requests: ProxyRequest[]): number {
@@ -158,9 +233,6 @@ export function anchoredScroll(prevIds: string[], ids: string[], scrollTop: numb
 export function msText(ms: number, format: (value: number) => string): string {
 	return ms > 0 && ms < 0.5 ? '<1' : format(Math.round(ms));
 }
-
-/** Seconds each Time option covers. */
-export const RANGE_SEC: Record<string, number> = { '1m': 60, '5m': 300, '15m': 900, '1h': 3600 };
 
 /** A failed read in plain words: the browser's and the client's wording is not for people. */
 export function plainFailure(failure: string): string {

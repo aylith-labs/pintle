@@ -42,8 +42,8 @@ export function ColumnsPicker({
 		<Popover
 			label="Columns"
 			trigger={(props) => (
-				<Button icon="cols" {...props}>
-					<span className="lbl">Columns</span> <span className="num muted">{`${shown}/${total}`}</span>
+				<Button icon="cols" {...props} aria-label={`Columns, ${shown} of ${total} shown`}>
+					<span className="lbl lbl-mid">Columns</span> <span className="num muted">{`${shown}/${total}`}</span>
 				</Button>
 			)}
 		>

@@ -1,11 +1,11 @@
 import { ago, fmtN } from '../../format';
-import { type HostPath, type HostStatus, type ModelHost, SRC } from '../../model';
+import { type HostPath, type HostStatus, type ModelHost, type RouteFilters, SRC, splitList } from '../../model';
 import type { View } from '../../state';
 
 /** Single-quotes a value for a POSIX shell, so a hostname from a label can never end the argument. */
 export const shellQuote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
 
-/** The command the "Copy curl check" / "Copy TLS check" button puts on the clipboard. */
+/** The command the "Copy test command" button puts on the clipboard. */
 export function checkCommand(host: Pick<ModelHost, 'host' | 'kind' | 'listenPort'>): string {
 	if (host.kind === 'tcp')
 		return `openssl s_client -connect ${shellQuote(`${host.host}:${host.listenPort}`)} -servername ${shellQuote(host.host)}`;
@@ -94,3 +94,21 @@ export function filterPills(view: Pick<View, FilterField>): { key: string; label
 	}
 	return pills;
 }
+
+const UNKNOWN_WORDS = ['unrouted', 'not routed', 'requests for unknown hosts'];
+
+/**
+ * Whether the "Requests for unknown hosts" row passes the search and filters. Its status is "Not routed",
+ * so it files under the Status option "Failing, down or not routed" and counts toward Problems; it has
+ * no source or kind, so any Source or Kind filter hides it.
+ */
+export function unknownRowMatches(present: boolean, view: RouteFilters): boolean {
+	if (!present || view.src || view.kind) return false;
+	const tones = splitList(view.stf);
+	if (tones.length && !tones.includes('err')) return false;
+	const query = view.q.toLowerCase();
+	return !query || UNKNOWN_WORDS.some((word) => word.includes(query));
+}
+
+/** A search echoed back in a sentence: long enough to recognise, never long enough to break the layout. */
+export const echo = (text: string, max = 60) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);

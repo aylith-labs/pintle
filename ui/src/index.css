@@ -556,6 +556,8 @@ body {
 	}
 	.pt-tool .search {
 		width: 300px;
+		flex: 0 1 300px;
+		min-width: 160px;
 	}
 	.pt-tool .sp {
 		flex: 1;
@@ -656,7 +658,8 @@ body {
 	/* Below 1440px an empty details pane would cost the list the room its columns need: it opens on selection. */
 	/* 761–1023px: details slide over the list instead of squeezing it; runtime and uptime chips live on System. */
 	@container pt (min-width: 761px) and (max-width: 1023px) {
-		.pt-status .mid-hide {
+		.pt-status .mid-hide,
+		.pt-tool .lbl-mid {
 			display: none;
 		}
 		.pt-split {

@@ -222,3 +222,17 @@
 		inset 0 2px 0 var(--accent),
 		inset 0 -2px 0 var(--accent);
 }
+/* A filter option whose count is 0: kept in place so the list of options does not jump, but it cannot be ticked. */
+.rq-pop .opt.rq-off {
+	opacity: 0.55;
+	cursor: not-allowed;
+}
+.rq-pop .opt.rq-off:hover {
+	background: none;
+}
+/* Messages in the list area (no requests, none match): a long search wraps instead of pushing the list sideways. */
+.rq-msg .pt-empty {
+	max-width: 640px;
+	margin-inline: auto;
+	overflow-wrap: anywhere;
+}

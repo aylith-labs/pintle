@@ -10,13 +10,11 @@ import { Tip } from '../components/ui/Tip';
 import { clock, fmtN } from '../format';
 import { REQUEST_BUFFER, useNarrow, useNow, useRequests } from '../hooks';
 import {
-	isFailure,
 	PHONE_COLS,
 	REQUEST_DESC_FIRST,
 	REQUEST_PRESETS,
 	type RequestColumn,
 	RQCOLS,
-	reqFiltered,
 	sortReq,
 	splitList,
 } from '../model';
@@ -25,14 +23,19 @@ import type { ProxyRequest } from '../types';
 import {
 	assignIds,
 	bufferSpanSec,
-	classOf,
 	clip,
 	countBy,
+	failureParts,
+	failuresTip,
 	filterPills,
+	filterRequests,
+	idleWindows,
 	joinWords,
+	keptReachMs,
 	methodOptions,
 	plainFailure,
 	spanText,
+	statusCounts,
 	visibleColumns,
 } from './requests/logic';
 import { DetailEmpty, RequestDetail } from './requests/RequestDetail';
@@ -66,11 +69,12 @@ export function RequestsPage({ model }: PageProps) {
 	}, []);
 
 	const ids = useMemo(() => assignIds(all), [all]);
-	const failN = useMemo(() => all.filter((request) => isFailure(request)).length, [all]);
+	const failures = useMemo(() => failureParts(all), [all]);
+	const failN = failures.total;
 	const list = useMemo(
 		() =>
 			sortReq(
-				reqFiltered(
+				filterRequests(
 					all,
 					{ rq: view.rq, fail: view.fail, meth: view.meth, scls: view.scls, dur: view.dur, range: view.range },
 					frozenAt,
@@ -93,8 +97,9 @@ export function RequestsPage({ model }: PageProps) {
 	const nFilters = pills.length;
 	const methods = useMemo(() => methodOptions(all, splitList(view.meth)), [all, view.meth]);
 	const methodCounts = useMemo(() => countBy(all, (request) => request.method), [all]);
-	const classCounts = useMemo(() => countBy(all, classOf), [all]);
+	const classCounts = useMemo(() => statusCounts(all), [all]);
 	const span = useMemo(() => bufferSpanSec(all), [all]);
+	const idle = useMemo(() => idleWindows(all, frozenAt), [all, frozenAt]);
 
 	const clearFilters = () => setView({ meth: '', scls: '', dur: '', range: '' });
 	const removePill = (key: string) => {
@@ -251,7 +256,7 @@ export function RequestsPage({ model }: PageProps) {
 						<Icon name="x" size={14} />
 					</button>
 				</label>
-				<Tip text="Status 400 and up, or ended early; 499 (client closed) is not a failure">
+				<Tip text={data ? failuresTip(failures, fmtN) : 'Status 400 and up (not 499), or ended early'}>
 					<Button
 						icon="warn"
 						className="rq-fail"
@@ -274,7 +279,8 @@ export function RequestsPage({ model }: PageProps) {
 					methodCounts={methodCounts}
 					classCounts={classCounts}
 					active={nFilters}
-					span={all.length > 1 ? span : 0}
+					reach={keptReachMs(all, frozenAt) / 1000}
+					idle={idle}
 					onToggle={toggleIn}
 					onSet={setView}
 					onClear={clearFilters}
@@ -344,7 +350,7 @@ export function RequestsPage({ model }: PageProps) {
 			<div className={`pt-split${shown || selectedId ? ' has-sel' : ''}`}>
 				<div className="pt-list">
 					{body ? (
-						<div className="pt-scroll">{body}</div>
+						<div className="pt-scroll rq-msg">{body}</div>
 					) : !data ? (
 						<RequestSkeleton cols={cols} stacked={narrow} />
 					) : (
