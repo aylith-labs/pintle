@@ -164,9 +164,10 @@ export function SystemPage({ topology, self, model }: PageProps) {
 								</>,
 							],
 							!!self.pidHostNote && [
-								'Process check',
+								'Seen from the host',
 								<span key="pid" className="muted">
-									{code('pgrep pintle')} on the host finds this container, not a second pintle.
+									This container shows up in the host's process list as {code('pintle')}; it is not a second copy
+									running.
 								</span>,
 							],
 						]}
@@ -308,7 +309,7 @@ export function SystemPage({ topology, self, model }: PageProps) {
 									</>
 								),
 							],
-							['Route updates since start', health.generation, 'num'],
+							['Times the routes changed since start', health.generation, 'num'],
 						]}
 					/>
 				) : (

@@ -13,7 +13,7 @@
 	contain: layout paint style;
 }
 .rq-row:focus-visible {
-	outline-offset: -2px;
+	outline: none;
 }
 .rq-row .mono {
 	font-size: 12px;
@@ -215,12 +215,14 @@
 		display: none;
 	}
 }
-/* The sticky Host cell paints over the row's inset focus ring: it draws its own share of the ring. */
-.rq-row:focus-visible > div:first-child {
-	box-shadow:
-		inset 2px 0 0 var(--accent),
-		inset 0 2px 0 var(--accent),
-		inset 0 -2px 0 var(--accent);
+/* The ring is a layer over the whole row, above the sticky Host cell that would hide an outline. */
+.rq-row:focus-visible::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	box-shadow: inset 0 0 0 2px var(--accent);
+	pointer-events: none;
+	z-index: 2;
 }
 /* A filter option whose count is 0: kept in place so the list of options does not jump, but it cannot be ticked. */
 .rq-pop .opt.rq-off {

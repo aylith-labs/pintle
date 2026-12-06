@@ -1,8 +1,4 @@
 /* Routes page: only what the shared stylesheet does not already cover. */
-.pt-t tr.row:focus-visible {
-	outline: 2px solid var(--accent);
-	outline-offset: -2px;
-}
 .pt-t .hostname + .port {
 	margin-left: 2px;
 }
@@ -212,4 +208,25 @@
 	.pt-t.pt-t-fixed :is(th, td).spacer {
 		display: none;
 	}
+}
+/* The ring is drawn by the cells, so a sticky Host cell carries its share instead of hiding it. */
+.pt-t tr.row:focus-visible {
+	outline: none;
+}
+.pt-t tr.row:focus-visible > td {
+	box-shadow:
+		inset 0 2px 0 var(--accent),
+		inset 0 -2px 0 var(--accent);
+}
+.pt-t tr.row:focus-visible > td:first-child {
+	box-shadow:
+		inset 2px 0 0 var(--accent),
+		inset 0 2px 0 var(--accent),
+		inset 0 -2px 0 var(--accent);
+}
+.pt-t tr.row:focus-visible > td:last-child {
+	box-shadow:
+		inset -2px 0 0 var(--accent),
+		inset 0 2px 0 var(--accent),
+		inset 0 -2px 0 var(--accent);
 }

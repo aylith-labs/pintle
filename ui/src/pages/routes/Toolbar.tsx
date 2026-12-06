@@ -81,7 +81,7 @@ export function Toolbar({
 						else event.currentTarget.blur();
 					}}
 					placeholder="Find a host or target"
-					aria-label="Find a host, target or container"
+					aria-label="Find a host or target"
 				/>
 				<span className="kbd" aria-hidden="true">
 					/

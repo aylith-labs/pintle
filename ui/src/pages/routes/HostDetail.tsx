@@ -292,7 +292,7 @@ function LatestRequests({ host, now }: { host: string; now: number }) {
 									</Tip>
 								</td>
 								<td className="wrap">
-									<code>{request.path}</code>
+									<code>{breakable(request.path)}</code>
 								</td>
 								<td className={`r ${statusClass(request.status)}`}>{request.status}</td>
 								<td className="r">{fmtN(Math.round(request.durationMs))}</td>
