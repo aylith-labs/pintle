@@ -50,7 +50,12 @@ export function RequestFilters({
 			label="Request filters"
 			className="rq-pop"
 			trigger={(props) => (
-				<Button icon="filter" data-pop="rfilters" {...props}>
+				<Button
+					icon="filter"
+					data-pop="rfilters"
+					{...props}
+					aria-label={active > 0 ? `Filters, ${active} active` : 'Filters'}
+				>
 					<span className="lbl">Filters</span>
 					{active > 0 && <span className="cnt">{active}</span>}
 				</Button>

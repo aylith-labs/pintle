@@ -1073,8 +1073,11 @@ body {
 		border-top: 1px solid var(--line);
 		vertical-align: top;
 	}
-	/* Paths carry <wbr> at their slashes: break there, and mid-word only when a part cannot fit. */
 	.mini td.wrap {
+		overflow-wrap: anywhere;
+	}
+	/* Paths carry <wbr> at their slashes: break there, and mid-word only when a part cannot fit. */
+	.mini td.wrap.path {
 		overflow-wrap: break-word;
 	}
 	.callout {

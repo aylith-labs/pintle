@@ -118,7 +118,7 @@ function routeRows(host: ModelHost, self: ProxySelf | null): KvRow[] {
 				{host.sources.includes('static') && routesFile && (
 					<>
 						{' '}
-						in <code>{routesFile}</code>
+						in <code>{breakable(routesFile)}</code>
 						{inContainer && <span className="faint"> inside the container</span>}
 					</>
 				)}
@@ -216,11 +216,11 @@ function PathsSection({ host }: { host: ModelHost }) {
 						return (
 							// biome-ignore lint/suspicious/noArrayIndexKey: several routes may share a path and a target
 							<tr key={index}>
-								<td>
+								<td className="wrap path">
 									<code>{breakable(path.path)}</code>
 									{path.strip && <span className="faint"> strip</span>}
 								</td>
-								<td className="wrap">
+								<td className="wrap path">
 									<code>{breakable(pool && withProbes ? path.target.replace(/^https?:\/\//, '') : path.target)}</code>
 									{path.container && (
 										<>
@@ -291,7 +291,7 @@ function LatestRequests({ host, now }: { host: string; now: number }) {
 										<span>{ago(request.timestamp, now)}</span>
 									</Tip>
 								</td>
-								<td className="wrap">
+								<td className="wrap path">
 									<code>{breakable(request.path)}</code>
 								</td>
 								<td className={`r ${statusClass(request.status)}`}>{request.status}</td>
