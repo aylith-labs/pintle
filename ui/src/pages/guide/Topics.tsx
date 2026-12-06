@@ -283,7 +283,9 @@ function Glossary() {
 					placeholder="Find a term"
 					aria-label="Find a term"
 				/>
-				<span className="kbd">/</span>
+				<span className="kbd" aria-hidden="true">
+					/
+				</span>
 				<button type="button" className="clear" aria-label="Clear search" onClick={clear}>
 					<Icon name="x" size={14} />
 				</button>

@@ -22,13 +22,8 @@
 .pt-tool [data-pop="group"] {
 	min-width: 170px;
 }
-/* 761–1023 px: the Routes toolbar fits one line. A search basis of 160 px lets the line fit before it wraps
-   (wrapping is decided on the basis, not the shrunk width); it grows back into the free space. */
+/* 761–1023 px: Group gives up width so the toolbar fits one line. */
 @container pt (min-width: 761px) and (max-width: 1023px) {
-	.rt-tool .search {
-		flex: 1 1 160px;
-		max-width: 300px;
-	}
 	.rt-tool [data-pop="group"] {
 		min-width: 118px;
 	}

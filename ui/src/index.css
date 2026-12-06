@@ -293,7 +293,7 @@ body {
 	.input.has-q .clear {
 		display: inline-flex;
 	}
-	.input.has-q .kbd,
+	/* The key hint shows whenever the box is not focused: alone when empty, left of the × with text. */
 	.input:focus-within .kbd {
 		display: none;
 	}
@@ -661,6 +661,11 @@ body {
 		.pt-status .mid-hide,
 		.pt-tool .lbl-mid {
 			display: none;
+		}
+		/* Wrapping is decided on the flex basis, not the shrunk width: a 160px basis lets the line fit first. */
+		.pt-tool .search {
+			flex: 1 1 160px;
+			max-width: 300px;
 		}
 		.pt-split {
 			position: relative;

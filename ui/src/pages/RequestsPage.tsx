@@ -169,9 +169,8 @@ export function RequestsPage({ model }: PageProps) {
 
 	const filtered = list.length !== all.length;
 	const noun = all.length === 1 ? 'request' : 'requests';
-	const countText = !data
-		? '\u00a0'
-		: `${filtered ? `${fmtN(list.length)} of ` : ''}${fmtN(all.length)} ${noun}${live ? '' : `, paused at ${clock(frozenAt)}`}`;
+	const countText = !data ? '\u00a0' : `${filtered ? `${fmtN(list.length)} of ` : ''}${fmtN(all.length)} ${noun}`;
+	const pausedAt = data && !live ? `, paused at ${clock(frozenAt)}` : '';
 
 	// Names what emptied the list: "The search “x”, Failures only and the filters GET and 5xx hide all 1,000 kept requests."
 	const hid = [
@@ -243,7 +242,9 @@ export function RequestsPage({ model }: PageProps) {
 							else event.currentTarget.blur();
 						}}
 					/>
-					<span className="kbd">/</span>
+					<span className="kbd" aria-hidden="true">
+						/
+					</span>
 					<button
 						type="button"
 						className="clear"
@@ -303,7 +304,10 @@ export function RequestsPage({ model }: PageProps) {
 						!live && ['Paused at', `${clock(frozenAt)}; new requests wait until you resume`],
 					]}
 				>
-					<span aria-live="polite">{countText}</span>
+					<span aria-live="polite">
+						{countText}
+						{pausedAt && <span className="lbl-mid">{pausedAt}</span>}
+					</span>
 				</HoverCard>
 				<Button
 					icon={live ? 'pause' : 'play'}
