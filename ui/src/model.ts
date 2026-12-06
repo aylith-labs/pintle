@@ -162,8 +162,7 @@ export function model(topology: ProxyTopology, stats: ProxyStats | null, self: P
 			probes: [],
 		});
 	}
-	const traefik = topology.traefik;
-	for (const domain of traefik?.domains ?? []) {
+	for (const domain of topology.traefik?.domains ?? []) {
 		drafts.push({
 			key: `pass:${domain}`,
 			host: domain,
@@ -171,9 +170,7 @@ export function model(topology: ProxyTopology, stats: ProxyStats | null, self: P
 			source: 'passthrough',
 			sources: ['passthrough'],
 			containers: [],
-			paths: [
-				{ path: '*', target: traefik.ip ? `${traefik.ip}:${traefik.port}` : 'Traefik (not running)', strip: false },
-			],
+			paths: [{ path: '*', target: passTarget(topology, domain), strip: false }],
 			probes: [],
 		});
 	}
@@ -296,6 +293,14 @@ export const PHONE_COLS = { routes: 'host,status,rate', requests: 'host,status,w
 /** Columns sorted descending on first click. */
 export const ROUTE_DESC_FIRST: RouteColumn[] = ['rate', 'reqs', 'avg', 'last'];
 export const REQUEST_DESC_FIRST: RequestColumn[] = ['when', 'ms', 'size', 'status'];
+
+/** Where a passthrough domain's connections go, in words; an unreachable target falls back to pintle's HTTPS server. */
+export function passTarget(topology: ProxyTopology, domain: string): string {
+	const target = topology.traefik?.targets?.[domain] ?? 'traefik';
+	if (target !== 'traefik') return target;
+	const { ip, port } = topology.traefik;
+	return ip ? `Traefik ${ip}:${port}` : 'Traefik, not found: served by pintle instead';
+}
 
 export function sortHosts(list: ModelHost[], sort: string, dir: string): ModelHost[] {
 	const sign = dir === 'asc' ? 1 : -1;

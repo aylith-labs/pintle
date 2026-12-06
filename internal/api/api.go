@@ -67,6 +67,19 @@ func passthroughDomainList(passthrough []provider.PassthroughDomain) []string {
 	return domains
 }
 
+// passthroughTargets says where each passthrough domain goes; an empty target means discovered Traefik.
+func passthroughTargets(passthrough []provider.PassthroughDomain) map[string]string {
+	targets := map[string]string{}
+	for _, pt := range passthrough {
+		target := pt.Target
+		if target == "" {
+			target = "traefik"
+		}
+		targets["*."+pt.Domain] = target
+	}
+	return targets
+}
+
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// CORS preflight
 	if r.Method == "OPTIONS" {
@@ -180,6 +193,7 @@ func (h *Handler) handleTopology(w http.ResponseWriter, r *http.Request) {
 			"ip":      traefikIPPtr,
 			"port":    traefikPort,
 			"domains": passthroughDomainList(h.getPassthrough()),
+			"targets": passthroughTargets(h.getPassthrough()),
 		},
 	}
 

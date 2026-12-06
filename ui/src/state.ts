@@ -42,8 +42,6 @@ export type ViewPatch = Partial<View>;
 type Snapshot = { tab: Tab; view: View };
 
 const STORAGE_KEY = 'pintle:view';
-/** Selection keys: a link carrying one lands on it, whatever storage says. */
-const URL_WINS: (keyof View)[] = ['host', 'req', 'topic'];
 const KEYS = Object.keys(DEF) as (keyof View)[];
 const TAB_IDS = TABS.map(([id]) => id);
 const LEGACY: Record<string, Tab> = {
@@ -135,8 +133,8 @@ function initial(): Snapshot {
 	if (!hasWindow()) return { tab: 'routes', view };
 	const parsed = parseHash(window.location.hash ?? '');
 	const saved = readStorage();
-	assign(view, (key) => (saved && key in saved ? saved[key] : parsed.params.get(key)));
-	assign(view, (key) => parsed.params.get(key), URL_WINS);
+	// A key the link carries wins, so a shared URL opens as sent; storage fills the keys it omits.
+	assign(view, (key) => (parsed.params.has(key) ? parsed.params.get(key) : saved?.[key]));
 	if (view.dw < 320) view.dw = DEF.dw;
 	return { tab: parsed.tab, view };
 }

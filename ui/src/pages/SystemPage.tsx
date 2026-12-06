@@ -3,7 +3,7 @@ import { Button } from '../components/ui/Button';
 import { CopyButton } from '../components/ui/CopyButton';
 import { KvGrid } from '../components/ui/KvGrid';
 import { abs, dur } from '../format';
-import { hostPath, modeName } from '../model';
+import { hostPath, modeName, passTarget } from '../model';
 import { navigate } from '../state';
 import { TrafficPath } from './system/TrafficPath';
 import type { PageProps } from './types';
@@ -161,9 +161,11 @@ export function SystemPage({ topology, self, model }: PageProps) {
 					<p className="muted">
 						Passthrough:{' '}
 						{passthrough.map((domain) => (
-							<span key={domain}>{code(domain)} </span>
+							<span key={domain}>
+								{code(domain)} → {passTarget(topology, domain)}{' '}
+							</span>
 						))}
-						to Traefik {topology.traefik.ip ? code(`${topology.traefik.ip}:${topology.traefik.port}`) : '(not running)'}
+						{!topology.sniRouter && '(waits for a restart)'}
 					</p>
 				) : (
 					<p className="muted">No passthrough domains: the HTTPS server owns port 443 directly.</p>

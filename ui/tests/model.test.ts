@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { filtered, groupHosts, hostPath, model, reqFiltered, sortHosts, statusOf } from '../src/model';
+import { filtered, groupHosts, hostPath, model, passTarget, reqFiltered, sortHosts, statusOf } from '../src/model';
 import { DEF, type View } from '../src/state';
 import type { BackendProbe, ProxyRequest, ProxySelf, ProxyStats, ProxyTopology, RouteStats } from '../src/types';
 
@@ -150,7 +150,7 @@ describe('model', () => {
 			null,
 		);
 		expect(result.hosts.map((host) => [host.kind, host.host])).toEqual([['pass', '*.example.test']]);
-		expect(result.hosts[0].paths[0].target).toBe('172.18.0.2:443');
+		expect(result.hosts[0].paths[0].target).toBe('Traefik 172.18.0.2:443');
 		expect(result.unrouted?.totalRequests).toBe(7);
 		expect(result.problems).toBe(1);
 		expect(result.errs).toBe(0);
@@ -235,4 +235,17 @@ test('request failures exclude 499 and the time range is relative to now', () =>
 	expect(reqFiltered(list, view({ fail: 1 }), 100_000).map((request) => request.status)).toEqual([502, 404]);
 	expect(reqFiltered(list, view({ range: '1m' }), 100_000).map((request) => request.status)).toEqual([404]);
 	expect(reqFiltered(list, view({ scls: '499' }), 100_000).map((request) => request.status)).toEqual([499]);
+});
+
+test('passTarget names an explicit host:port, and the fallback when Traefik is not found', () => {
+	const explicit = topology({
+		traefik: {
+			ip: null,
+			port: 0,
+			domains: ['*.a.test', '*.b.test'],
+			targets: { '*.a.test': '10.0.0.5:8443', '*.b.test': 'traefik' },
+		},
+	});
+	expect(passTarget(explicit, '*.a.test')).toBe('10.0.0.5:8443');
+	expect(passTarget(explicit, '*.b.test')).toBe('Traefik, not found: served by pintle instead');
 });

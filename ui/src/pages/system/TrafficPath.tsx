@@ -1,6 +1,6 @@
 import { Fragment, type ReactNode } from 'react';
 import { HoverCard, type HoverRow } from '../../components/ui/HoverCard';
-import { type Model, modeName, SRC } from '../../model';
+import { type Model, modeName, passTarget, SRC } from '../../model';
 import type { ProxySelf, ProxyTopology } from '../../types';
 import './system.css';
 
@@ -65,16 +65,20 @@ function buildLanes({ self, topology: t, model }: Props): { lanes: Lane[]; mode:
 		? list(certDomains.map((entry) => code(entry.includes('.') && entry === domain ? `*.${entry}` : entry)))
 		: faint('none loaded');
 	const passthrough = t.traefik.domains ?? [];
+	// Port 443 lands on the SNI router when it runs, otherwise on the HTTPS server.
+	const entryPort = sni ? sni.port : t.httpsServer.port;
+	// The router is decided at startup; a passthrough list edited since then waits for a restart.
+	const restartPending = !staticOnly && !!sni !== passthrough.length > 0;
 	const how443: ReactNode = staticOnly ? (
 		<>pintle binds {code(`${loopback}:${t.httpsServer.port}`)} itself; nothing is redirected</>
 	) : docker ? (
 		<>
-			Docker publishes host port {code('443')} to the container's {code(`:${t.httpsServer.port}`)} (
-			{code('docker-compose.yaml')} {code('ports')})
+			Docker publishes host port {code('443')} to the container's {code(`:${entryPort}`)} ({code('docker-compose.yaml')}{' '}
+			{code('ports')})
 		</>
 	) : (
 		<>
-			an iptables / pfctl rule redirects {code('443')} to {code(`:${t.httpsServer.port}`)} ({code('scripts/start.sh')})
+			an iptables / pfctl rule redirects {code('443')} to {code(`:${entryPort}`)} ({code('scripts/start.sh')})
 		</>
 	);
 	const passYaml = <pre className="tipcode">{'passthrough:\n  - domain: example.test\n    target: traefik'}</pre>;
@@ -141,13 +145,20 @@ function buildLanes({ self, topology: t, model }: Props): { lanes: Lane[]; mode:
 								['Listens', code(`:${sni.port}`)],
 								[
 									'Passthrough',
-									<>
-										{list(passthrough.map(code))} go to Traefik{' '}
-										{t.traefik.ip
-											? code(`${t.traefik.ip}:${t.traefik.port}`)
-											: faint('(not running: those connections fail)')}
-										, still encrypted
-									</>,
+									passthrough.length ? (
+										<>
+											{list(
+												passthrough.map((entry) => (
+													<span key={entry}>
+														{code(entry)} → {passTarget(t, entry)}
+													</span>
+												)),
+											)}
+											, still encrypted. A name with its own route here is served by pintle.
+										</>
+									) : (
+										faint('none: the list is now empty, so the router stops after a restart')
+									),
 								],
 								['Everything else', <>the HTTPS server on {code(`127.0.0.1:${t.httpsServer.port}`)}</>],
 								[
@@ -180,7 +191,15 @@ function buildLanes({ self, topology: t, model }: Props): { lanes: Lane[]; mode:
 								[
 									'Why it is off',
 									<>
-										{code('passthrough:')} in {code(routesFile)} is empty
+										{restartPending ? (
+											<>
+												{code('passthrough:')} was empty when pintle started; the entries added since wait for a restart
+											</>
+										) : (
+											<>
+												{code('passthrough:')} in {code(routesFile)} is empty
+											</>
+										)}
 										{staticOnly ? ', and static-only mode never starts it' : ''}
 									</>,
 								],
@@ -280,7 +299,7 @@ function buildLanes({ self, topology: t, model }: Props): { lanes: Lane[]; mode:
 		),
 		rows: [
 			['80', <>→ {code(`:${t.httpRedirect.port}`)}</>],
-			['443', <>→ {code(`:${t.httpsServer.port}`)}</>],
+			['443', <>→ {code(`:${entryPort}`)}</>],
 			...(docker
 				? tcp.map(
 						(host): HoverRow => [

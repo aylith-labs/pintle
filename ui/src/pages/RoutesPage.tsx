@@ -48,16 +48,18 @@ export function RoutesPage({ model, self }: PageProps) {
 	const selectedUnrouted = view.host === UNROUTED;
 	const selectedHost: ModelHost | undefined = selectedUnrouted
 		? undefined
-		: model.hosts.find((host) => host.host === view.host);
+		: // Rows are keyed per route (a TCP port can share an HTTP hostname); a link may still carry a bare hostname.
+			(model.hosts.find((host) => host.key === view.host) ?? model.hosts.find((host) => host.host === view.host));
+	const selKey = selectedUnrouted ? UNROUTED : (selectedHost?.key ?? view.host);
+	const selGroup = selectedHost ? groupKey(selectedHost, view.grp) : '';
 	const known = selectedUnrouted ? !!unrouted : !!selectedHost;
-	const hidden = known && (selectedUnrouted ? !unroutedMatches : !matches.some((host) => host.host === view.host));
+	const hidden = known && (selectedUnrouted ? !unroutedMatches : !matches.some((host) => host === selectedHost));
 
 	// A selected host the search or filters hide stays listed, with a notice saying so.
 	const list = useMemo(() => {
 		if (!view.host || selectedUnrouted) return matches;
-		const missing = model.hosts.filter((host) => host.host === view.host && !matches.includes(host));
-		return missing.length ? matches.concat(missing) : matches;
-	}, [matches, model.hosts, view.host, selectedUnrouted]);
+		return selectedHost && !matches.includes(selectedHost) ? matches.concat(selectedHost) : matches;
+	}, [matches, view.host, selectedUnrouted, selectedHost]);
 
 	const groups = useMemo(() => groupHosts(list, view), [list, view]);
 	const collapsed = useMemo(() => new Set(view.coll ? view.coll.split('|') : []), [view.coll]);
@@ -131,20 +133,22 @@ export function RoutesPage({ model, self }: PageProps) {
 				scroller.scrollTop += rowBox.top - box.top - box.height / 3;
 		};
 		const before = previous.current;
-		previous.current = view.host;
-		if (!view.host) {
+		// Polls rebuild the host objects; only a change of selection lands, so typing and scrolling are left alone.
+		if (before === selKey) return;
+		previous.current = selKey;
+		if (!selKey) {
 			if (before) rowOf(before)?.focus({ preventScroll: true });
 			return;
 		}
 		const land = () => {
-			const row = rowOf(view.host);
+			const row = rowOf(selKey);
 			if (row) reveal(row);
 			detailRef.current?.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true });
 			return !!row;
 		};
 		if (land()) return;
 		// The row is in a collapsed group: open it, then land once it exists.
-		const key = selectedHost ? groupKey(selectedHost, getView().grp) : '';
+		const key = selGroup;
 		if (key && getView().coll.split('|').includes(key)) {
 			setView((current) => ({
 				coll: current.coll
@@ -154,7 +158,7 @@ export function RoutesPage({ model, self }: PageProps) {
 			}));
 			requestAnimationFrame(land);
 		}
-	}, [view.host, selectedHost, setView]);
+	}, [selKey, selGroup, setView]);
 
 	const empty = !list.length && !unroutedMatches;
 	const detail = selectedUnrouted ? (
@@ -179,8 +183,8 @@ export function RoutesPage({ model, self }: PageProps) {
 				<div className="pt-notice" role="status">
 					<Icon name="info" size={14} />
 					<span>
-						Showing <b>{selectedUnrouted ? 'Requests for unknown hosts' : view.host}</b>: your search or filters hide
-						it.
+						Showing <b>{selectedUnrouted ? 'Requests for unknown hosts' : (selectedHost?.host ?? view.host)}</b>: your
+						search or filters hide it.
 					</span>
 					<Button variant="ghost" style={{ height: 26 }} onClick={() => setView(NO_FILTERS)}>
 						Clear filters
@@ -211,7 +215,7 @@ export function RoutesPage({ model, self }: PageProps) {
 								sort={view.sort}
 								dir={view.dir}
 								collapsed={collapsed}
-								selected={view.host}
+								selected={selKey}
 								unrouted={unroutedMatches || selectedUnrouted ? unrouted : undefined}
 								now={now}
 								onSort={onSort}

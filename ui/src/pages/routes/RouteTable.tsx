@@ -95,9 +95,9 @@ export function RouteTable(props: Props) {
 								hosts.map((host) => (
 									<Row
 										key={host.key}
-										rowKey={host.host}
-										selected={selected === host.host}
-										onSelect={() => onSelect(host.host)}
+										rowKey={host.key}
+										selected={selected === host.key}
+										onSelect={() => onSelect(host.key)}
 										cells={columns.map((column) => <HostCell key={column} column={column} host={host} now={now} />)}
 									/>
 								))}

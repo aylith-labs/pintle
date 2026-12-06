@@ -60,6 +60,8 @@ export type ProxyTopology = {
 		ip: string | null;
 		port: number;
 		domains: string[] | null;
+		/** Where each passthrough domain goes: "traefik" (discovered) or host:port. Older builds omit it. */
+		targets?: Record<string, string>;
 	};
 	routes: ProxyRoute[] | null;
 	containers: ProxyContainer[] | null;
