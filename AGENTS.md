@@ -1,5 +1,13 @@
 # pintle
 
+<!-- aylith-handbook:start -->
+> **📖 Aylith handbook (authoritative).** This repo is part of the `aylith-labs` lab. Before any
+> cross-repo, catalog, design-system, CI/runner, or data-flow work you **must** consult the org
+> handbook — the single source of truth for these conventions:
+> https://github.com/aylith-labs/aylith-handbook (locally `../aylith-handbook/`, skill `aylith-labs`).
+<!-- aylith-handbook:end -->
+
+
 ## Project
 Go-based HTTPS reverse proxy for local development (not CI/production).
 Single static binary with embedded React dashboard (~9 MB, 10 MB Docker image).
